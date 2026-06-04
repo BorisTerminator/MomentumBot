@@ -42,3 +42,14 @@ def test_intent_propagates_to_fill():
     fills = resolve_fills(bar, [o], maker_fee=0.0022)
     assert fills[0].reduce_only is True and fills[0].target_position_id == 5
     assert fills[0].tag == "exit"
+
+def test_sell_limit_touch_does_not_fill():
+    bar = _bar(0.10, 0.101, 0.10, 0.1005)   # high == price 0.101, no strict penetration
+    o = Order(id=1, side=Side.SELL, price=0.101, qty=100.0)
+    assert resolve_fills(bar, [o], maker_fee=0.0022) == []
+
+def test_sell_limit_gap_through_fills_at_limit():
+    bar = _bar(0.105, 0.107, 0.104, 0.106)  # opens above limit -> high > price
+    o = Order(id=1, side=Side.SELL, price=0.101, qty=100.0)
+    fills = resolve_fills(bar, [o], maker_fee=0.0022)
+    assert len(fills) == 1 and fills[0].price == 0.101

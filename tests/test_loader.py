@@ -46,3 +46,10 @@ def test_cross_check_5m_matches_aggregation(tmp_path):
     bars = load_1m(str(m1))
     mismatches = cross_check_5m(bars, str(m5))
     assert mismatches == []
+
+def test_validate_detects_non_monotonic(tmp_path):
+    p = tmp_path / "nonmono.csv"
+    _write_csv(p, [(120000, 0.1, 0.1, 0.1, 0.1, 1.0),
+                   (60000, 0.1, 0.1, 0.1, 0.1, 1.0)])   # время идёт назад
+    report = validate_1m(load_1m(str(p)))
+    assert report.non_monotonic == [60000]

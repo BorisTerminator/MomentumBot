@@ -1,7 +1,7 @@
 from engine.state import Bar
 from engine.config import SimConfig
 from engine.simulator import Simulator
-from engine.orders import Order, Side
+from engine.orders import Order, Side, OrderStatus
 
 def _bar(i, o, h, l, c, v=1.0):
     t = i * 60_000
@@ -53,3 +53,12 @@ def test_cancel_removes_order():
     sim.cancel(1)
     s1 = sim.step()
     assert s1.fills == [] and s1.positions == []
+
+def test_filled_order_marked_filled():
+    bars = [_bar(0, 0.10, 0.10, 0.10, 0.10), _bar(1, 0.10, 0.10, 0.095, 0.098)]
+    sim = Simulator(bars, SimConfig(maker_fee=0.0))
+    sim.step()
+    o = Order(id=1, side=Side.BUY, price=0.099, qty=100.0)
+    sim.submit([o])
+    sim.step()
+    assert o.status == OrderStatus.FILLED

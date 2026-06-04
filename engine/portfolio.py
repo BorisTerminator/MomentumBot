@@ -19,8 +19,8 @@ class Portfolio:
 
     def apply_fill(self, fill: Fill, time: int | None = None) -> None:
         t = fill.time if time is None else time
-        self.cash -= fill.fee
         if not fill.reduce_only:
+            self.cash -= fill.fee
             pos = Position(
                 id=self._next_pos_id, side=fill.side, qty=fill.qty,
                 entry_price=fill.price, entry_time=t, tag=fill.tag,
@@ -32,7 +32,8 @@ class Portfolio:
 
         pos = self._find(fill.target_position_id)
         if pos is None:
-            return
+            return                       # позиция не найдена -> ни fill, ни комиссии
+        self.cash -= fill.fee
         close_qty = min(fill.qty, pos.qty)
         sign = 1.0 if pos.side == Side.BUY else -1.0
         pnl = (fill.price - pos.entry_price) * close_qty * sign

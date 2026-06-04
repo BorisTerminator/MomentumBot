@@ -4,7 +4,7 @@ from engine.config import SimConfig
 from engine.state import Bar, FormingBar, MarketState
 from engine.portfolio import Portfolio
 from engine.fills import resolve_fills
-from engine.orders import Order
+from engine.orders import Order, OrderStatus
 
 FIVE_MIN_MS = 300_000
 
@@ -50,6 +50,9 @@ class Simulator:
             self._portfolio.apply_fill(f, bar.close_time)
         if fills:
             filled = {f.order_id for f in fills}
+            for o in self._open_orders:
+                if o.id in filled:
+                    o.status = OrderStatus.FILLED
             self._open_orders = [o for o in self._open_orders
                                  if o.id not in filled]
 

@@ -26,6 +26,7 @@ class FormingBar:
         self._low = float("inf")
         self._close = None
         self._volume = 0.0
+        self._last_close_time = None
 
     @property
     def has_data(self) -> bool:
@@ -42,6 +43,8 @@ class FormingBar:
         self._last_close_time = bar.close_time
 
     def to_bar(self) -> "Bar":
+        if not self.has_data:
+            raise RuntimeError("FormingBar has no data")
         return Bar(open_time=self._open_time, open=self._open, high=self._high,
                    low=self._low, close=self._close, volume=self._volume,
                    close_time=self._last_close_time)
