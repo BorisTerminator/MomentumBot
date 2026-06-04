@@ -24,7 +24,9 @@
 | `engine/portfolio.py` | Учёт позиций/эквити | `Portfolio` |
 | `engine/state.py` | Бары и состояние | `Bar`, `FormingBar`, `MarketState` |
 | `engine/simulator.py` | Step-машина | `Simulator` |
-| `data/loader.py` | Загрузка/валидация CSV | `load_1m`, `validate_1m`, `cross_check_5m`, `GapReport` |
+| `engine/loader.py` | Загрузка/валидация CSV | `load_1m`, `validate_1m`, `cross_check_5m`, `GapReport` |
+
+> **Замечание по структуре (Windows):** на регистронезависимой ФС top-level `Data/` (папка пользователя с CSV, не трекается) совпадает с `data/`. Поэтому отдельного пакета `data/` НЕ создаём — загрузчик живёт в `engine/loader.py`. Весь наш код — под `engine/`.
 
 Константы времени: `ONE_MIN_MS = 60_000`, `FIVE_MIN_MS = 300_000`.
 Признак «1m-бар закрывает 5m-бар»: `bar.open_time % FIVE_MIN_MS == 240_000`.
@@ -1028,7 +1030,7 @@ Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
 ### Task 9: Data loader — load 1m, validate, cross-check 5m
 
 **Files:**
-- Create: `data/loader.py`
+- Create: `engine/loader.py`
 - Test: `tests/test_loader.py`
 
 - [ ] **Step 1: Write the failing test**
@@ -1037,7 +1039,7 @@ Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
 
 ```python
 import pandas as pd
-from data.loader import load_1m, validate_1m, cross_check_5m
+from engine.loader import load_1m, validate_1m, cross_check_5m
 
 def _write_csv(path, rows):
     # rows: list of (open_time, o, h, l, c, v)
@@ -1089,11 +1091,11 @@ def test_cross_check_5m_matches_aggregation(tmp_path):
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `python -m pytest tests/test_loader.py -v`
-Expected: FAIL (ModuleNotFoundError: data.loader).
+Expected: FAIL (ModuleNotFoundError: engine.loader).
 
 - [ ] **Step 3: Write minimal implementation**
 
-`data/loader.py`:
+`engine/loader.py`:
 
 ```python
 from dataclasses import dataclass, field
@@ -1183,7 +1185,7 @@ Expected: PASS (4 passed).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add data/loader.py tests/test_loader.py
+git add engine/loader.py tests/test_loader.py
 git commit -m "feat: 1m loader with gap validation and 5m cross-check
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
@@ -1263,7 +1265,7 @@ Expected: FAIL (если imports/логика ещё не сходятся) — 
 """
 import sys
 
-from data.loader import load_1m, validate_1m
+from engine.loader import load_1m, validate_1m
 from engine.config import SimConfig
 from engine.simulator import Simulator
 
