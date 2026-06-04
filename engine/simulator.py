@@ -3,6 +3,8 @@ from collections import deque
 from engine.config import SimConfig
 from engine.state import Bar, FormingBar, MarketState
 from engine.portfolio import Portfolio
+from engine.fills import resolve_fills
+from engine.orders import Order
 
 FIVE_MIN_MS = 300_000
 
@@ -15,15 +17,43 @@ class Simulator:
         self._closed_5m = deque(maxlen=config.lookback_5m)
         self._forming = FormingBar()
         self._portfolio = Portfolio(config.starting_capital)
+        self._open_orders: list[Order] = []
+        self._pending: list[Order] = []
+        self._cancels: set[int] = set()
 
     def done(self) -> bool:
         return self._i >= len(self._bars)
+
+    def submit(self, orders: list[Order]) -> None:
+        """Ордера становятся активны со СЛЕДУЮЩЕГО шага (no-lookahead)."""
+        self._pending.extend(orders)
+
+    def cancel(self, order_id: int) -> None:
+        self._cancels.add(order_id)
 
     def step(self) -> MarketState:
         bar = self._bars[self._i]
         self._i += 1
 
-        # накопление формирующегося 5m-бара (только минутки до now)
+        # 1. активируем отложенные ордера (поданы после прошлого состояния)
+        self._open_orders.extend(self._pending)
+        self._pending = []
+        # применяем отмены
+        if self._cancels:
+            self._open_orders = [o for o in self._open_orders
+                                 if o.id not in self._cancels]
+            self._cancels.clear()
+
+        # 2. честные заполнения против текущей минутки
+        fills = resolve_fills(bar, self._open_orders, self.config.maker_fee)
+        for f in fills:
+            self._portfolio.apply_fill(f, bar.close_time)
+        if fills:
+            filled = {f.order_id for f in fills}
+            self._open_orders = [o for o in self._open_orders
+                                 if o.id not in filled]
+
+        # 3. накопление формирующегося 5m-бара
         self._forming.add(bar)
         new_closed = False
         if bar.open_time % FIVE_MIN_MS == 240_000:
@@ -42,6 +72,6 @@ class Simulator:
             positions=list(self._portfolio.positions),
             equity=self._portfolio.equity(bar.close),
             cash=self._portfolio.cash,
-            open_orders=[],
-            fills=[],
+            open_orders=list(self._open_orders),
+            fills=fills,
         )
