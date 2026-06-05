@@ -158,3 +158,13 @@ def test_frames_deterministic_across_runs():
     a, b = run(), run()
     assert a._frames == b._frames
     assert a._bars_5m == b._bars_5m
+
+
+def test_build_demo_produces_frames_with_levels():
+    from examples.viz_demo import build_demo
+    doc = build_demo()
+    assert len(doc["frames"]) > 0
+    assert len(doc["bars_5m"]) >= 1
+    labels = {o.get("label")
+              for f in doc["frames"] for o in f["overlays"]}
+    assert "СТОП" in labels and "ЦЕЛЬ" in labels and "ВХОД" in labels
