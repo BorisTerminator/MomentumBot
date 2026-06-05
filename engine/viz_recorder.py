@@ -97,6 +97,26 @@ class VizRecorder:
         if state.new_5m_closed and state.closed_5m:
             self._bars_5m.append(_bar_with_time(state.closed_5m[-1]))
         pos = state.positions[0] if state.positions else None
+
+        ov = []
+        if pos is not None:
+            ov.append(hline(pos.entry_price, "ВХОД", "entry"))
+        if stop is not None:
+            ov.append(hline(stop, "СТОП", "stop"))
+        if target is not None:
+            ov.append(hline(target, "ЦЕЛЬ", "target"))
+        for o in state.open_orders:
+            st = "buy_limit" if o.side == Side.BUY else "sell_limit"
+            txt = "BUY LIMIT" if o.side == Side.BUY else "SELL LIMIT"
+            ov.append(hline(o.price, txt, st))
+        for fll in state.fills:
+            shape = "triangle-up" if fll.side == Side.BUY else "triangle-down"
+            self._markers.append(
+                marker(len(self._bars_5m), fll.price, shape, "entry"))
+        ov.extend(self._markers)
+        if extra:
+            ov.extend(extra)
+
         self._frames.append({
             "i": len(self._frames),
             "t": state.now,
@@ -105,5 +125,5 @@ class VizRecorder:
             "is_close": bool(state.new_5m_closed),
             "forming": _ohlcv(state.forming_5m),
             "header": self._header(pos, state.price, stop, target),
-            "overlays": [],
+            "overlays": ov,
         })

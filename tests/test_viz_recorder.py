@@ -82,3 +82,42 @@ def test_header_short_pnl_sign_positive_when_price_falls():
     rec = VizRecorder(SimConfig())
     rec.capture(_state(0.099, positions=[pos]))     # short, price down -> +1%
     assert rec._frames[0]["header"]["pnl_pct"] > 0
+
+
+from engine.orders import Order, Fill
+from engine.viz_recorder import band
+
+
+def test_overlays_entry_stop_target_and_limits():
+    pos = Position(id=1, side=Side.BUY, qty=250.0,
+                   entry_price=0.1631, entry_time=0)
+    order = Order(id=2, side=Side.SELL, price=0.1685, qty=250.0)
+    rec = VizRecorder(SimConfig())
+    rec.capture(_state(0.165, positions=[pos], open_orders=[order]),
+                stop=0.1605, target=0.1672)
+    ov = rec._frames[0]["overlays"]
+    pairs = {(o["kind"], o.get("label")) for o in ov}
+    assert ("hline", "ВХОД") in pairs
+    assert ("hline", "СТОП") in pairs
+    assert ("hline", "ЦЕЛЬ") in pairs
+    assert ("hline", "SELL LIMIT") in pairs
+    h = rec._frames[0]["header"]
+    assert h["stop"] == 0.1605 and h["target"] == 0.1672
+
+
+def test_fill_creates_persistent_marker():
+    fill = Fill(order_id=1, side=Side.BUY, price=0.099, qty=100.0,
+                fee=0.02, time=59_999)
+    rec = VizRecorder(SimConfig())
+    rec.capture(_state(0.099, fills=[fill]))
+    rec.capture(_state(0.100))   # marker persists into later frames
+    m0 = [o for o in rec._frames[0]["overlays"] if o["kind"] == "marker"]
+    m1 = [o for o in rec._frames[1]["overlays"] if o["kind"] == "marker"]
+    assert len(m0) == 1 and m0[0]["shape"] == "triangle-up"
+    assert len(m1) == 1   # still shown one frame later
+
+
+def test_extra_overlays_passthrough():
+    rec = VizRecorder(SimConfig())
+    rec.capture(_state(0.10), extra=[band(0.10, 0.11, "RANGE", "entry")])
+    assert any(o["kind"] == "band" for o in rec._frames[0]["overlays"])
