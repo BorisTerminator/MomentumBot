@@ -121,3 +121,40 @@ def test_extra_overlays_passthrough():
     rec = VizRecorder(SimConfig())
     rec.capture(_state(0.10), extra=[band(0.10, 0.11, "RANGE", "entry")])
     assert any(o["kind"] == "band" for o in rec._frames[0]["overlays"])
+
+
+import json
+
+
+def test_export_writes_valid_doc(tmp_path):
+    rec = VizRecorder(SimConfig(), symbol="DOGEUSDT", volume_panel=True)
+    closed = Bar(open_time=0, open=0.1, high=0.11, low=0.09,
+                 close=0.1, volume=5.0, close_time=59_999)
+    rec.capture(_state(0.1, closed_5m=[closed], new_5m_closed=True))
+    p = tmp_path / "run.json"
+    rec.export(str(p))
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    assert doc["meta"]["symbol"] == "DOGEUSDT"
+    assert doc["meta"]["window"] == 120
+    assert any(panel["id"] == "volume" for panel in doc["meta"]["panels"])
+    assert "candle_up" in doc["meta"]["styles"]
+    assert len(doc["frames"]) == 1 and len(doc["bars_5m"]) == 1
+    assert doc["bars_5m"][0]["v"] == 5.0
+
+
+def test_export_without_volume_panel_has_only_price():
+    rec = VizRecorder(SimConfig())
+    rec.capture(_state(0.1))
+    doc = rec.export(None)
+    assert [p["id"] for p in doc["meta"]["panels"]] == ["price"]
+
+
+def test_frames_deterministic_across_runs():
+    def run():
+        rec = VizRecorder(SimConfig())
+        for i in range(3):
+            rec.capture(_state(0.10 + i * 0.001, now=i))
+        return rec
+    a, b = run(), run()
+    assert a._frames == b._frames
+    assert a._bars_5m == b._bars_5m

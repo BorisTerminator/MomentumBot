@@ -127,3 +127,24 @@ class VizRecorder:
             "header": self._header(pos, state.price, stop, target),
             "overlays": ov,
         })
+
+    def _meta(self):
+        panels = [{"id": "price", "role": "price", "height": 0.75}]
+        if self.volume_panel:
+            panels.append({"id": "volume", "role": "series", "height": 0.25})
+        return {
+            "symbol": self.symbol,
+            "price_tick": self.config.price_tick,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "window": self.window,
+            "panels": panels,
+            "styles": self.style.styles,
+        }
+
+    def export(self, path):
+        doc = {"meta": self._meta(), "bars_5m": self._bars_5m,
+               "frames": self._frames}
+        if path is not None:
+            Path(path).write_text(
+                json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        return doc
