@@ -1,4 +1,9 @@
+import json
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from engine.orders import Side
 
 
 _DEFAULT_STYLES = {
@@ -51,3 +56,54 @@ def series(panel, values, style="series"):
 def label(x, y, text, style, panel="price"):
     return {"kind": "label", "panel": panel, "x": x, "y": y,
             "text": text, "style": style}
+
+
+def _ohlcv(bar):
+    if bar is None:
+        return None
+    return {"o": bar.open, "h": bar.high, "l": bar.low,
+            "c": bar.close, "v": bar.volume}
+
+
+def _bar_with_time(bar):
+    d = _ohlcv(bar)
+    d["t"] = bar.open_time
+    return d
+
+
+class VizRecorder:
+    def __init__(self, config, style=None, symbol="DOGEUSDT",
+                 window=120, volume_panel=False):
+        self.config = config
+        self.style = style or VizStyle()
+        self.symbol = symbol
+        self.window = window
+        self.volume_panel = volume_panel
+        self._bars_5m: list[dict] = []
+        self._frames: list[dict] = []
+        self._markers: list[dict] = []
+
+    def _header(self, pos, price, stop, target):
+        if pos is None:
+            return {"entry": None, "pnl_pct": None, "position": "—",
+                    "stop": stop, "target": target}
+        sign = 1.0 if pos.side == Side.BUY else -1.0
+        pnl_pct = sign * (price - pos.entry_price) / pos.entry_price * 100.0
+        position = f"{'LONG' if pos.side == Side.BUY else 'SHORT'} {pos.qty:g}"
+        return {"entry": pos.entry_price, "pnl_pct": round(pnl_pct, 4),
+                "position": position, "stop": stop, "target": target}
+
+    def capture(self, state, stop=None, target=None, extra=None):
+        if state.new_5m_closed and state.closed_5m:
+            self._bars_5m.append(_bar_with_time(state.closed_5m[-1]))
+        pos = state.positions[0] if state.positions else None
+        self._frames.append({
+            "i": len(self._frames),
+            "t": state.now,
+            "price": state.price,
+            "n_closed": len(self._bars_5m),
+            "is_close": bool(state.new_5m_closed),
+            "forming": _ohlcv(state.forming_5m),
+            "header": self._header(pos, state.price, stop, target),
+            "overlays": [],
+        })

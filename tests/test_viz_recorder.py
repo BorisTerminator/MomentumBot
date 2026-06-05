@@ -30,3 +30,55 @@ def test_series_builder_targets_panel():
     o = series("volume", [1.0, 2.0, 3.0])
     assert o["kind"] == "series" and o["panel"] == "volume"
     assert o["values"] == [1.0, 2.0, 3.0]
+
+
+from engine.state import MarketState, Bar
+from engine.orders import Position, Side
+from engine.config import SimConfig
+from engine.viz_recorder import VizRecorder
+
+
+def _state(price, **kw):
+    base = dict(now=0, price=price, closed_5m=[], forming_5m=None,
+                new_5m_closed=False, positions=[], equity=1000.0,
+                cash=1000.0, open_orders=[], fills=[])
+    base.update(kw)
+    return MarketState(**base)
+
+
+def test_frame_core_fields():
+    rec = VizRecorder(SimConfig(), window=120)
+    forming = Bar(open_time=0, open=0.1, high=0.11, low=0.09,
+                  close=0.105, volume=3.0, close_time=59_999)
+    rec.capture(_state(0.105, now=59_999, forming_5m=forming))
+    f = rec._frames[0]
+    assert f["i"] == 0 and f["t"] == 59_999 and f["price"] == 0.105
+    assert f["n_closed"] == 0 and f["is_close"] is False
+    assert f["forming"]["c"] == 0.105 and f["forming"]["v"] == 3.0
+
+
+def test_header_flat_when_no_position():
+    rec = VizRecorder(SimConfig())
+    rec.capture(_state(0.10))
+    h = rec._frames[0]["header"]
+    assert h["position"] == "—"
+    assert h["entry"] is None and h["pnl_pct"] is None
+
+
+def test_header_long_pnl_pct():
+    pos = Position(id=1, side=Side.BUY, qty=250.0,
+                   entry_price=0.16310, entry_time=0)
+    rec = VizRecorder(SimConfig())
+    rec.capture(_state(0.16692, positions=[pos]))   # +2.342%
+    h = rec._frames[0]["header"]
+    assert h["entry"] == 0.16310
+    assert abs(h["pnl_pct"] - 2.342) < 0.01
+    assert h["position"] == "LONG 250"
+
+
+def test_header_short_pnl_sign_positive_when_price_falls():
+    pos = Position(id=1, side=Side.SELL, qty=100.0,
+                   entry_price=0.100, entry_time=0)
+    rec = VizRecorder(SimConfig())
+    rec.capture(_state(0.099, positions=[pos]))     # short, price down -> +1%
+    assert rec._frames[0]["header"]["pnl_pct"] > 0
