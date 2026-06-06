@@ -90,3 +90,13 @@ def test_no_lookahead_prefix_invariance():
         typ_prefix = f.type if f else None
 
     assert typ_at_24 == typ_prefix
+
+
+def test_levels_demo_emits_overlays_into_recorder():
+    from examples.levels_demo import build_demo
+    doc = build_demo()
+    # at least one frame carries polyline overlays from a formation
+    has_polyline = any(o["kind"] == "polyline"
+                       for f in doc["frames"] for o in f["overlays"])
+    assert has_polyline
+    assert len(doc["bars_5m"]) >= 1
