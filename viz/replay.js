@@ -44,6 +44,22 @@ function visibleBars(frame) {
   return { start, closed };
 }
 
+// Map a bar time (ms) to the chart's numeric X (absolute bar index).
+function timeToX(t) {
+  const bars = DOC.bars_5m;
+  if (bars.length === 0) return 0;
+  if (t <= bars[0].t) return 0;
+  for (let k = 0; k < bars.length - 1; k++) {
+    if (t >= bars[k].t && t <= bars[k + 1].t) {
+      return k + (t - bars[k].t) / (bars[k + 1].t - bars[k].t);
+    }
+  }
+  // beyond the last closed bar: extrapolate at the trailing bar spacing
+  const last = bars.length - 1;
+  const span = bars.length > 1 ? bars[last].t - bars[last - 1].t : 300000;
+  return last + (t - bars[last].t) / span;
+}
+
 function render() {
   const f = DOC.frames[IDX];
   const { start, closed } = visibleBars(f);
@@ -110,6 +126,15 @@ function render() {
       const st = styleOf(o.style);
       markerX.push(o.x); markerY.push(o.y);
       markerSym.push(o.shape || 'circle'); markerColor.push(st.color);
+    } else if (o.kind === 'polyline') {
+      const st = styleOf(o.style);
+      traces.push({
+        type: 'scatter', mode: 'lines',
+        x: o.points.map(p => timeToX(p[0])),
+        y: o.points.map(p => p[1]),
+        line: { color: st.color, width: st.width, dash: st.dash },
+        xaxis: 'x', yaxis: 'y', showlegend: false,
+      });
     }
   }
   if (markerX.length) {
