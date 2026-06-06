@@ -63,3 +63,30 @@ def test_no_recompute_between_closes():
     last = _closed_bar(999, 15.0, 13.0, 15.0)
     same = det.update(_state(last.close_time, 15.0, False, last))
     assert same is before
+
+
+def test_no_lookahead_prefix_invariance():
+    """Formation at bar t must not depend on bars after t."""
+    cfg = LevelConfig(swing_n=1, swing_atr_mult=0.0, min_touches=3,
+                      tol_atr_mult=2.0, require_containment=False)
+
+    pattern = [(20.0, 18.0, 20.0), (15.0, 13.0, 14.0),
+               (12.0, 10.0, 10.0), (15.0, 13.0, 15.0)]
+    bars = [_closed_bar(i, *pattern[i % 4]) for i in range(40)]
+
+    # Run A: feed all 40 bars, record formation type at bar index 24.
+    detA = LevelDetector(cfg)
+    typ_at_24 = None
+    for i, b in enumerate(bars):
+        f = detA.update(_state(b.close_time, b.close, True, b))
+        if i == 24:
+            typ_at_24 = f.type if f else None
+
+    # Run B: feed only the prefix up to bar 24.
+    detB = LevelDetector(cfg)
+    typ_prefix = None
+    for b in bars[:25]:
+        f = detB.update(_state(b.close_time, b.close, True, b))
+        typ_prefix = f.type if f else None
+
+    assert typ_at_24 == typ_prefix
