@@ -52,3 +52,18 @@ class Formation:
     broken: bool
     broken_at: "int | None"
     inner_lines: list = field(default_factory=list)
+
+    def to_overlays(self, t_from, t_to):
+        """Две polyline-границы в координатах ВРЕМЕНИ (мс): эндпойнты на
+        [t_from, t_to] через value_at. Визуализатор сам маппит время -> X."""
+        out = []
+        for line, style in ((self.support, "buy_limit"),
+                            (self.resistance, "sell_limit")):
+            if line is None:
+                continue
+            out.append({
+                "kind": "polyline", "panel": "price", "style": style,
+                "points": [[t_from, line.value_at(t_from)],
+                           [t_to, line.value_at(t_to)]],
+            })
+        return out
