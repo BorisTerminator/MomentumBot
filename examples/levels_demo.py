@@ -47,8 +47,8 @@ def build_demo():
         state = MarketState(now=b.close_time, price=b.close, closed_5m=[b],
                             forming_5m=None, new_5m_closed=True, positions=[],
                             equity=1000.0, cash=1000.0, open_orders=[], fills=[])
-        f = det.update(state)
-        overlays = f.to_overlays(t_from, b.close_time) if f else []
+        view = det.update(state)
+        overlays = view.to_overlays(t_from, b.close_time) if view else []
         rec.capture(state, extra=overlays)
     return rec.export(str(Path("runs") / "levels.json"))
 

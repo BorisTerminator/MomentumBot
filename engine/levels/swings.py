@@ -25,11 +25,13 @@ def find_swings(bars, cfg):
             if hi - max(b.high for b in neigh) >= min_prom:
                 out.append(Swing(time=bars[i].open_time, price=hi,
                                  kind=SwingKind.HIGH,
-                                 confirmed_at=bars[i + n].close_time))
+                                 confirmed_at=bars[i + n].close_time,
+                                 volume=bars[i].volume))
         if all(lo < b.low for b in neigh):
             # проминентность = насколько low торчит под соседними low
             if min(b.low for b in neigh) - lo >= min_prom:
                 out.append(Swing(time=bars[i].open_time, price=lo,
                                  kind=SwingKind.LOW,
-                                 confirmed_at=bars[i + n].close_time))
+                                 confirmed_at=bars[i + n].close_time,
+                                 volume=bars[i].volume))
     return out

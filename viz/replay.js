@@ -5,15 +5,31 @@
 let DOC = null;        // full document {meta, bars_5m, frames}
 let IDX = 0;           // current frame index
 let CLOSE_IDX = [];    // frame indices where is_close === true (for ↑/↓ jumps)
+let YZOOM = 1.0;       // vertical zoom factor (price axis); 1 = fit candles
 
 const $ = (id) => document.getElementById(id);
+
+function fmtTime(ms) {
+  if (ms === null || ms === undefined) return '—';
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} `
+    + `${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
+}
 
 function dashOf(style) {           // Plotly dash names
   return style && style.dash ? style.dash : 'solid';
 }
-function styleOf(name) {
-  const s = (DOC.meta.styles || {})[name] || {};
-  return { color: s.color || '#8b949e', width: s.width || 1.5, dash: dashOf(s) };
+function styleOf(style) {
+  // Accept either a named style (string -> meta.styles) or an inline object
+  // {color,width,opacity,dash}.
+  const s = (style && typeof style === 'object')
+    ? style
+    : ((DOC.meta.styles || {})[style] || {});
+  return {
+    color: s.color || '#8b949e', width: s.width || 1.5, dash: dashOf(s),
+    opacity: s.opacity,
+  };
 }
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -58,6 +74,21 @@ function timeToX(t) {
   const last = bars.length - 1;
   const span = bars.length > 1 ? bars[last].t - bars[last - 1].t : 300000;
   return last + (t - bars[last].t) / span;
+}
+
+// Y-range from the visible candles only (+ forming), so a steep channel
+// polyline can never blow out the scale — it just gets clipped. YZOOM lets
+// the user tighten/loosen around the mid-price.
+function priceRange(closed, forming) {
+  let lo = Infinity, hi = -Infinity;
+  for (const b of closed) { if (b.l < lo) lo = b.l; if (b.h > hi) hi = b.h; }
+  if (forming) { if (forming.l < lo) lo = forming.l; if (forming.h > hi) hi = forming.h; }
+  if (!isFinite(lo) || !isFinite(hi)) return null;
+  const mid = (lo + hi) / 2;
+  let half = (hi - lo) / 2;
+  if (half <= 0) half = (mid !== 0 ? Math.abs(mid) * 0.005 : 1);
+  half *= YZOOM * 1.08;                 // 8% breathing room
+  return [mid - half, mid + half];
 }
 
 function render() {
@@ -106,13 +137,15 @@ function render() {
   for (const o of f.overlays) {
     if (o.kind === 'hline') {
       const st = styleOf(o.style);
+      const op = (o.opacity !== undefined) ? o.opacity
+        : (st.opacity !== undefined ? st.opacity : 1);
       shapes.push({
         type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: o.y, y1: o.y,
-        line: { color: st.color, width: st.width, dash: st.dash },
+        line: { color: st.color, width: st.width, dash: st.dash }, opacity: op,
       });
       annotations.push({
         xref: 'paper', x: 1, yref: 'y', y: o.y, xanchor: 'right',
-        text: o.label || '', showarrow: false,
+        text: o.label || '', showarrow: false, opacity: op,
         font: { color: st.color, size: 11 }, bgcolor: '#0e1116',
       });
     } else if (o.kind === 'band') {
@@ -155,10 +188,13 @@ function render() {
     yaxis: { domain: hasVol ? [0.26, 1] : [0, 1], gridcolor: '#1c2128' },
     shapes, annotations, dragmode: false,
   };
+  const yr = priceRange(closed, f.forming);
+  if (yr) { layout.yaxis.range = yr; layout.yaxis.autorange = false; }
   if (hasVol) layout.yaxis2 = { domain: [0, 0.2], gridcolor: '#1c2128' };
 
   Plotly.react('chart', traces, layout, { displayModeBar: false });
   renderHeader(f.header);
+  $('h-time').textContent = fmtTime(f.t);
   $('frame-label').textContent = `кадр ${IDX + 1} / ${DOC.frames.length}`;
 }
 
@@ -187,6 +223,9 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowDown') IDX = jumpToClose(IDX, -10);
   else if (e.key === 'Home') IDX = 0;
   else if (e.key === 'End') IDX = last;
+  else if (e.key === '+' || e.key === '=') YZOOM = clamp(YZOOM * 0.8, 0.05, 20);
+  else if (e.key === '-' || e.key === '_') YZOOM = clamp(YZOOM * 1.25, 0.05, 20);
+  else if (e.key === '0') YZOOM = 1.0;
   else return;
   e.preventDefault();
   render();

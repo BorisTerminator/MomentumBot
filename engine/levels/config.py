@@ -19,3 +19,13 @@ class LevelConfig:
     break_require_persistence: bool = True
     retired_ttl_bars: int = 288            # срок жизни отставного уровня (1 день)
     bars_per_day: int = 288                # 5m-баров в дне
+    # --- Спек №2.1: реестр уровней и память ---
+    cluster_tol_atr_mult: float = 0.5      # полоса кластеризации свингов (×ATR)
+    decay_half_life_bars: int = 2016       # half-life силы (7 дней по 5m)
+    prune_strength: float = 0.3            # порог чистки и показа уровня
+    main_frac: float = 0.6                 # доля от макс. силы для "главного"
+    vol_weight_floor: float = 0.5          # нижняя граница веса касания по объёму
+    vol_weight_cap: float = 3.0            # верхняя граница веса касания по объёму
+    max_levels: int = 12                   # максимум уровней в реестре
+    consol_bars: int = 12                  # окно проторговки для гейта канала
+    consol_atr_mult: float = 2.0           # ширина коридора проторговки (×ATR)

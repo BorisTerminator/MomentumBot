@@ -41,13 +41,14 @@ def build(days=5, offset_days=0):
     rec = VizRecorder(SimConfig(), symbol="DOGEUSDT", volume_panel=True)
 
     span_ms = SPAN_BARS * 300_000
-    formed = 0
+    with_channel = 0
     while not sim.done():
         state = sim.step()
-        f = det.update(state)
-        if f:
-            formed += 1
-            overlays = f.to_overlays(state.now - span_ms, state.now)
+        view = det.update(state)
+        if view:
+            if view.channel:
+                with_channel += 1
+            overlays = view.to_overlays(state.now - span_ms, state.now)
         else:
             overlays = []
         rec.capture(state, extra=overlays)
@@ -56,8 +57,12 @@ def build(days=5, offset_days=0):
     frames_with_lines = sum(
         1 for fr in doc["frames"]
         if any(o["kind"] == "polyline" for o in fr["overlays"]))
-    print(f"кадров: {len(doc['frames']):,} | с активной формацией: {formed:,} "
-          f"| кадров с линиями: {frames_with_lines:,}")
+    frames_with_levels = sum(
+        1 for fr in doc["frames"]
+        if any(o["kind"] == "hline" for o in fr["overlays"]))
+    print(f"кадров: {len(doc['frames']):,} | с активным каналом: {with_channel:,} "
+          f"| кадров с каналом: {frames_with_lines:,} "
+          f"| кадров с уровнями: {frames_with_levels:,}")
     return doc
 
 
