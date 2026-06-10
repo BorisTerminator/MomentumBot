@@ -61,6 +61,11 @@ class FeatureExtractor:
         self._stack_hist = deque(maxlen=max(0, c.stack_n - 1))
         self._last_stack = None
 
+        # --- состояние якоря эхолокации (Спек №3.1) ---
+        self._anchor = None          # None = режим поиска (a = текущая цена)
+        self._net_sign = 0           # знак нетто-позиции на прошлом тике
+        self._corridor_target = None  # цена стены-цели corridor_pos (для viz)
+
     # ------------------------------------------------------------------ public
     def update(self, state, view):
         if state.new_5m_closed and state.closed_5m:
@@ -70,6 +75,30 @@ class FeatureExtractor:
         if len(state.closed_5m) < self.warmup_bars:
             return None
         return self._emit(state, view)
+
+    # ------------------------------------------------------------------ anchor
+    @property
+    def anchor(self):
+        return self._anchor
+
+    def reset(self):
+        """Принудительный сброс якоря в режим поиска (вызывать на выходе из сделки)."""
+        self._anchor = None
+        self._net_sign = 0
+        self._corridor_target = None
+
+    def _update_anchor(self, positions):
+        positions = positions or []
+        net = sum((1.0 if pos.side == Side.BUY else -1.0) * pos.qty
+                  for pos in positions)
+        cur = 1 if net > 0 else (-1 if net < 0 else 0)
+        if cur == 0:
+            self._anchor = None
+        elif self._net_sign == 0 or cur != self._net_sign:
+            first = min(positions, key=lambda pos: pos.entry_time)
+            self._anchor = first.entry_price
+        # cur == self._net_sign (добор/удержание) → якорь не трогаем
+        self._net_sign = cur
 
     # ---------------------------------------------------------------- internal
     def _commit(self, closed_5m):
@@ -92,6 +121,7 @@ class FeatureExtractor:
         c0 = closed[-1].close
 
         feat = {}
+        self._update_anchor(state.positions)
 
         # --- Блок A: моментум / тренд (LIVE) ---
         closes_live = [b.close for b in closed] + [p]
