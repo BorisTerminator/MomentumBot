@@ -32,14 +32,14 @@ class FeatureExtractor:
             ["rsi_c"]
             + [f"ret_{h}" for h in c.ret_horizons]
             + ["slope", "rvol",
-               "up1_dist", "up2_dist", "dn1_dist", "dn2_dist", "lvl_signed", "lvl_prox",
+               "wall_dist", "corridor_pos",
                "pos_side", "pos_upnl_atr", "pos_bars"]
         )
         if c.include_exposure:
             self._stack_names.append("pos_exposure")
         self._single_names = [
             "vol_trend", "atr_pct", "atr_expand",
-            "up1_str", "up2_str", "dn1_str", "dn2_str",
+            "wall_str", "reach_up", "reach_dn", "echo_up", "echo_dn",
             "ch_slope", "ch_width", "ch_pos", "ch_flag",
         ]
 
@@ -156,44 +156,72 @@ class FeatureExtractor:
         else:
             feat["atr_expand"] = 0.0
 
-        # --- Блок D: уровни ---
+        # --- Блок D′: эхолокация уровней (Спек №3.1) ---
+        a = self._anchor if self._anchor is not None else p
         levels = list(view.levels) if view is not None and view.levels else []
-        ups = sorted((lv for lv in levels if lv.price > p), key=lambda lv: lv.price)
-        dns = sorted((lv for lv in levels if lv.price < p), key=lambda lv: -lv.price)
-        up1 = ups[0] if len(ups) > 0 else None
-        up2 = ups[1] if len(ups) > 1 else None
-        dn1 = dns[0] if len(dns) > 0 else None
-        dn2 = dns[1] if len(dns) > 1 else None
         max_str = max((lv.strength for lv in levels), default=0.0)
-        Cd = cfg.dist_clamp_atr
-
-        def up_dist(lv):
-            return _clamp((lv.price - p) / atr_div, 0, Cd) / Cd if lv else 1.0
-
-        def dn_dist(lv):
-            return _clamp((lv.price - p) / atr_div, -Cd, 0) / Cd if lv else -1.0
 
         def s_norm(lv):
-            return lv.strength / max_str if (lv and max_str > 0) else 0.0
+            return lv.strength / max_str if (lv is not None and max_str > 0) else 0.0
 
-        feat["up1_dist"] = up_dist(up1)
-        feat["up2_dist"] = up_dist(up2)
-        feat["dn1_dist"] = dn_dist(dn1)
-        feat["dn2_dist"] = dn_dist(dn2)
-        if levels:
-            near = min(levels, key=lambda lv: abs(lv.price - p))
-            feat["lvl_signed"] = _clamp((p - near.price) / atr_div, -Cd, Cd) / Cd
-            P = cfg.prox_scale_atr
-            feat["lvl_prox"] = 1 - _clamp(abs(p - near.price) / atr_div / P, 0, 1)
+        ups = sorted((lv for lv in levels if lv.price > a), key=lambda lv: lv.price)
+        dns = sorted((lv for lv in levels if lv.price < a), key=lambda lv: -lv.price)
+        U1 = ups[0] if ups else None        # ближайшая сверху
+        D1 = dns[0] if dns else None        # ближайшая снизу
+        Uf = ups[-1] if ups else None       # дальняя сверху
+        Df = dns[-1] if dns else None       # дальняя снизу
+
+        W = cfg.wall_dist_clamp_pct
+        Rp = cfg.reach_clamp_pct
+        Ec = cfg.echo_clamp
+        Cc = cfg.corridor_clamp
+        K = cfg.corridor_atr_k
+
+        # D1 wall_dist / D2 wall_str — 2 кандидата, ближайший по модулю
+        s_up = (1.0 - a / U1.price) if U1 is not None else None
+        s_dn = (1.0 - a / D1.price) if D1 is not None else None
+        cands = [(s, lv) for s, lv in ((s_up, U1), (s_dn, D1)) if s is not None]
+        if cands:
+            s_star, near_lv = min(cands, key=lambda t: abs(t[0]))
         else:
-            feat["lvl_signed"] = 0.0
-            feat["lvl_prox"] = 0.0
-        feat["up1_str"] = s_norm(up1)
-        feat["up2_str"] = s_norm(up2)
-        feat["dn1_str"] = s_norm(dn1)
-        feat["dn2_str"] = s_norm(dn2)
+            s_star, near_lv = 0.0, None
+        feat["wall_dist"] = _clamp(s_star, -W, W) / W
+        feat["wall_str"] = s_norm(near_lv)
+
+        # D3/D4 reach — дистанция до дальней стены каждой стороны
+        feat["reach_up"] = _clamp(abs(1.0 - a / Uf.price), 0.0, Rp) / Rp if Uf else 0.0
+        feat["reach_dn"] = _clamp(abs(1.0 - a / Df.price), 0.0, Rp) / Rp if Df else 0.0
+
+        # D5/D6 echo — суммарная сила, взвешенная по ATR-дистанции
+        def _echo(side, sign):
+            if atr_v <= 0 or not side:
+                return 0.0
+            tot = sum(s_norm(lv) / (1.0 + sign * (lv.price - a) / atr_v) for lv in side)
+            return _clamp(tot, 0.0, Ec) / Ec
+        feat["echo_up"] = _echo(ups, 1.0)
+        feat["echo_dn"] = _echo(dns, -1.0)
+
+        # D7 corridor_pos — свежий прогресс текущей цены p от якоря к брекет-стене
+        d = p - a
+        target = None
+        if d > 0:
+            if U1 is not None:
+                denom, target = U1.price - a, U1.price
+            else:
+                denom = K * atr_v
+            feat["corridor_pos"] = _clamp(d / denom, 0.0, Cc) if denom > 0 else 0.0
+        elif d < 0:
+            if D1 is not None:
+                denom, target = a - D1.price, D1.price
+            else:
+                denom = K * atr_v
+            feat["corridor_pos"] = _clamp(d / denom, -Cc, 0.0) if denom > 0 else 0.0
+        else:
+            feat["corridor_pos"] = 0.0
+        self._corridor_target = target
 
         # --- Блок E: канал (LIVE) ---
+        Cd = cfg.dist_clamp_atr
         ch = view.channel if view is not None else None
         if ch is None or ch.type == FormationType.NONE:
             feat["ch_slope"] = 0.0

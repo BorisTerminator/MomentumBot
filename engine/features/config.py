@@ -15,7 +15,6 @@ class FeatureConfig:
     atr_sma_period: int = 50               # окно истории ATR для atr_expand
     dist_clamp_atr: float = 5.0             # потолок дистанций до уровней (Блок E)
     ret_clamp_atr: float = 5.0              # потолок доходностей
-    prox_scale_atr: float = 3.0             # масштаб lvl_prox (старый Блок D, удаляется в Task 3)
     rvol_clamp: float = 5.0                 # потолок относительного объёма
     wall_dist_clamp_pct: float = 0.05       # потолок относит. дистанции до ближайшей стены
     reach_clamp_pct: float = 0.15           # потолок охвата до дальней стены

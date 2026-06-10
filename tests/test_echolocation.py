@@ -92,3 +92,75 @@ def test_reset_forces_search_mode():
     _step(fx, bars, 100.0, [_pos(100.0, entry_time=0)], [])
     fx.reset()
     assert fx.anchor is None
+
+
+# --- признаки эхолокации --------------------------------------------------
+
+def test_search_mode_corridor_zero():
+    fx, bars = _make_fx()
+    vec, idx = _step(fx, bars, 100.0, [], [_lv(102.0), _lv(98.0)])
+    assert fx.anchor is None
+    assert vec[idx["corridor_pos"]] == 0.0
+
+
+def test_wall_dist_nearest_above_is_positive():
+    fx, bars = _make_fx()
+    # сверху ближе (101, дист 1) чем снизу (97, дист 3) → знак +
+    vec, idx = _step(fx, bars, 100.0, [], [_lv(101.0), _lv(97.0)])
+    assert vec[idx["wall_dist"]] > 0
+
+
+def test_wall_dist_nearest_below_is_negative():
+    fx, bars = _make_fx()
+    # снизу ближе (99) чем сверху (105) → знак −
+    vec, idx = _step(fx, bars, 100.0, [], [_lv(105.0), _lv(99.0)])
+    assert vec[idx["wall_dist"]] < 0
+
+
+def test_corridor_pos_progress_to_wall():
+    fx, bars = _make_fx()
+    pos = [_pos(100.0, entry_time=0)]
+    lv = [_lv(110.0)]                       # стена-цель сверху на +10
+    seq = []
+    for price in (100.0, 105.0, 110.0, 115.0):
+        vec, idx = _step(fx, bars, price, pos, lv)
+        seq.append(round(float(vec[idx["corridor_pos"]]), 6))
+    assert fx.anchor == 100.0
+    assert seq == [0.0, 0.5, 1.0, 1.5]      # 1.5 = clamp Cc (пробой)
+
+
+def test_corridor_pos_negative_below_anchor():
+    fx, bars = _make_fx()
+    vec, idx = _step(fx, bars, 95.0, [_pos(100.0, entry_time=0)], [_lv(90.0)])
+    assert round(float(vec[idx["corridor_pos"]]), 6) == -0.5
+
+
+def test_corridor_atr_fallback_no_wall():
+    fx, bars = _make_fx()
+    # якорь 100, стен сверху нет (только снизу), цена 105; ATR=2, K=5 → 5/(5*2)=0.5
+    vec, idx = _step(fx, bars, 105.0, [_pos(100.0, entry_time=0)], [_lv(90.0)])
+    assert round(float(vec[idx["corridor_pos"]]), 6) == 0.5
+
+
+def test_reach_far_wall_up_and_empty():
+    fx, bars = _make_fx()
+    # дальняя стена сверху = 108 → |1-100/108|=0.074..., /0.15
+    vec, idx = _step(fx, bars, 100.0, [], [_lv(102.0), _lv(108.0)])
+    assert vec[idx["reach_up"]] > 0
+    assert vec[idx["reach_dn"]] == 0.0     # снизу стен нет
+
+
+def test_echo_near_dominates_far():
+    near_fx, bars = _make_fx()
+    v_near, idx = _step(near_fx, bars, 100.0, [], [_lv(101.0, strength=1.0)])
+    far_fx, _ = _make_fx()
+    v_far, _ = _step(far_fx, bars, 100.0, [], [_lv(110.0, strength=1.0)])
+    assert v_near[idx["echo_up"]] > v_far[idx["echo_up"]]
+
+
+def test_no_levels_all_neutral():
+    fx, bars = _make_fx()
+    vec, idx = _step(fx, bars, 100.0, [], [])
+    for name in ("wall_dist", "wall_str", "reach_up", "reach_dn",
+                 "echo_up", "echo_dn", "corridor_pos"):
+        assert vec[idx[name]] == 0.0

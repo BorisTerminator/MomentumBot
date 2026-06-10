@@ -88,24 +88,24 @@ def test_warmup_returns_none_then_vector():
 
 def test_default_shape_and_no_exposure():
     fx, vec = _drive(FeatureConfig(), with_view=True, with_pos=True)
-    assert vec.shape == (26,)
-    assert fx.dim == 26
-    assert len(fx.names) == 26
+    assert vec.shape == (23,)
+    assert fx.dim == 23
+    assert len(fx.names) == 23
     assert "pos_exposure" not in fx.names
 
 
 def test_include_exposure_adds_feature():
     fx, vec = _drive(FeatureConfig(include_exposure=True), with_view=True, with_pos=True)
-    assert vec.shape == (27,)
-    assert fx.dim == 27
+    assert vec.shape == (24,)
+    assert fx.dim == 24
     assert "pos_exposure" in fx.names
 
 
 def test_stack_n_changes_dim():
     fx, vec = _drive(FeatureConfig(stack_n=5), with_view=True, with_pos=True)
-    assert fx.dim == 15 * 5 + 11
-    assert vec.shape == (86,)
-    assert len(fx.names) == 86
+    assert fx.dim == 11 * 5 + 12
+    assert vec.shape == (67,)
+    assert len(fx.names) == 67
 
 
 def test_stationarity_scale_invariant():
@@ -115,11 +115,11 @@ def test_stationarity_scale_invariant():
 
 
 def test_ranges_within_bounds():
-    fx, _ = _drive(FeatureConfig(), with_view=True, with_pos=True)
-    # collect all post-warmup vectors of a noisy run
+    # все признаки в [−1,1], кроме corridor_pos — он в [−Cc, Cc] (пробой за стену)
     cfg = FeatureConfig()
     fx2 = FeatureExtractor(cfg)
     bars = _bars(40)
+    cc_idx = None
     for i in range(40):
         closed = bars[:i + 1]
         price = closed[-1].close
@@ -128,9 +128,14 @@ def test_ranges_within_bounds():
                          positions=[_pos(price)], equity=1000.0, cash=0.0,
                          open_orders=[], fills=[])
         out = fx2.update(st, _view(price))
-        if out is not None:
-            assert np.all(out >= -1.0 - 1e-9)
-            assert np.all(out <= 1.0 + 1e-9)
+        if out is None:
+            continue
+        if cc_idx is None:
+            cc_idx = [j for j, n in enumerate(fx2.names) if n == "corridor_pos"]
+        cc = cfg.corridor_clamp
+        for j, val in enumerate(out):
+            lo, hi = (-cc, cc) if j in cc_idx else (-1.0, 1.0)
+            assert lo - 1e-9 <= val <= hi + 1e-9
 
 
 def test_causality_prefix_matches():
