@@ -15,6 +15,8 @@ _DEFAULT_STYLES = {
     "entry":       {"color": "#58a6ff", "width": 1.5, "dash": "dash"},
     "buy_limit":   {"color": "#3fb950", "width": 1.5, "dash": "dash"},
     "sell_limit":  {"color": "#f85149", "width": 1.5, "dash": "dash"},
+    "anchor":      {"color": "#a371f7", "width": 2,   "dash": "solid"},
+    "corridor":    {"color": "#a371f7", "width": 1,   "dash": "dot"},
 }
 
 

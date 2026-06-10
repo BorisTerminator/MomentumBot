@@ -1,5 +1,3 @@
-import numpy as np
-
 from engine.state import Bar, MarketState
 from engine.orders import Position, Side
 from engine.levels.types import HLevel, LevelView
@@ -164,3 +162,24 @@ def test_no_levels_all_neutral():
     for name in ("wall_dist", "wall_str", "reach_up", "reach_dn",
                  "echo_up", "echo_dn", "corridor_pos"):
         assert vec[idx[name]] == 0.0
+
+
+# --- viz debug-оверлей ----------------------------------------------------
+
+def test_debug_overlays_empty_when_flat():
+    fx, bars = _make_fx()
+    _step(fx, bars, 100.0, [], [_lv(102.0)])
+    assert fx.debug_overlays() == []
+
+
+def test_debug_overlays_anchor_and_target_in_trade():
+    fx, bars = _make_fx()
+    _step(fx, bars, 105.0, [_pos(100.0, entry_time=0)], [_lv(110.0)])
+    ov = fx.debug_overlays()
+    kinds = {o["kind"] for o in ov}
+    ys = {round(o["y"], 6) for o in ov}
+    assert kinds == {"hline"}
+    assert 100.0 in ys          # якорь
+    assert 110.0 in ys          # стена-цель corridor_pos
+    assert any(o["style"] == "anchor" for o in ov)
+    assert any(o["style"] == "corridor" for o in ov)

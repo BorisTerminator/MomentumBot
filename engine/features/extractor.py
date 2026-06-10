@@ -87,6 +87,17 @@ class FeatureExtractor:
         self._net_sign = 0
         self._corridor_target = None
 
+    def debug_overlays(self):
+        """Оверлеи для реплея: якорь (⚓) + стена-цель corridor_pos. Пусто в поиске."""
+        if self._anchor is None:
+            return []
+        ov = [{"kind": "hline", "panel": "price", "y": self._anchor,
+               "label": "⚓ ЯКОРЬ", "style": "anchor"}]
+        if self._corridor_target is not None:
+            ov.append({"kind": "hline", "panel": "price", "y": self._corridor_target,
+                       "label": "СТЕНА", "style": "corridor"})
+        return ov
+
     def _update_anchor(self, positions):
         positions = positions or []
         net = sum((1.0 if pos.side == Side.BUY else -1.0) * pos.qty
