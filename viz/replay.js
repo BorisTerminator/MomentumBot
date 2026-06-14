@@ -2,9 +2,10 @@
 // navigates with arrow keys. All frames live in memory.
 'use strict';
 
-let DOC = null;        // full document {meta, bars_5m, frames}
+let DOC = null;        // full document {meta, bars_5m, frames, trades?}
 let IDX = 0;           // current frame index
 let CLOSE_IDX = [];    // frame indices where is_close === true (for ↑/↓ jumps)
+let TRADES = [];       // optional list of trades (entry_i/exit_i/side/pct/...)
 let YZOOM = 1.0;       // vertical zoom factor (price axis); 1 = fit candles
 
 const $ = (id) => document.getElementById(id);
@@ -48,9 +49,32 @@ function loadDoc(doc) {
   DOC = doc;
   IDX = 0;
   CLOSE_IDX = doc.frames.filter(f => f.is_close).map(f => f.i);
+  TRADES = (doc.trades || []).filter(t => t.entry_i != null)
+    .sort((a, b) => a.entry_i - b.entry_i);
   $('meta-label').textContent =
-    `${doc.meta.symbol} · ${doc.frames.length} кадров`;
+    `${doc.meta.symbol} · ${doc.frames.length} кадров`
+    + (TRADES.length ? ` · ${TRADES.length} сделок` : '');
   render();
+}
+
+// Pure: index of the next (dir>0) / previous (dir<0) trade entry relative to idx.
+function jumpToTrade(idx, dir) {
+  if (TRADES.length === 0) return idx;
+  if (dir > 0) {
+    const t = TRADES.find(tr => tr.entry_i > idx);
+    return t ? t.entry_i : idx;
+  }
+  let prev = null;
+  for (const tr of TRADES) { if (tr.entry_i < idx) prev = tr; else break; }
+  return prev ? prev.entry_i : idx;
+}
+
+// The trade whose [entry_i, exit_i] window contains idx, or null.
+function tradeAt(idx) {
+  for (const tr of TRADES) {
+    if (idx >= tr.entry_i && idx <= (tr.exit_i ?? tr.entry_i)) return tr;
+  }
+  return null;
 }
 
 function visibleBars(frame) {
@@ -194,8 +218,26 @@ function render() {
 
   Plotly.react('chart', traces, layout, { displayModeBar: false });
   renderHeader(f.header);
+  renderTrade();
   $('h-time').textContent = fmtTime(f.t);
   $('frame-label').textContent = `кадр ${IDX + 1} / ${DOC.frames.length}`;
+}
+
+function renderTrade() {
+  const el = $('h-trade');
+  if (!el) return;
+  const tr = tradeAt(IDX);
+  if (!tr) {
+    el.textContent = '—';
+    el.className = '';
+    return;
+  }
+  const k = TRADES.indexOf(tr) + 1;
+  const side = tr.side === 'long' ? 'LONG' : 'SHORT';
+  el.textContent = `#${k}/${TRADES.length} ${side} `
+    + `gross ${tr.gross_pct >= 0 ? '+' : ''}${tr.gross_pct}% / `
+    + `net ${tr.net_pct >= 0 ? '+' : ''}${tr.net_pct}%`;
+  el.className = tr.net_pct >= 0 ? 'pos' : 'neg';
 }
 
 function fmt(v) { return (v === null || v === undefined) ? '—' : v; }
@@ -221,6 +263,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowLeft') IDX = clamp(IDX - 1, 0, last);
   else if (e.key === 'ArrowUp') IDX = jumpToClose(IDX, 10);
   else if (e.key === 'ArrowDown') IDX = jumpToClose(IDX, -10);
+  else if (e.key === 'n' || e.key === 'N') IDX = jumpToTrade(IDX, 1);
+  else if (e.key === 'p' || e.key === 'P') IDX = jumpToTrade(IDX, -1);
   else if (e.key === 'Home') IDX = 0;
   else if (e.key === 'End') IDX = last;
   else if (e.key === '+' || e.key === '=') YZOOM = clamp(YZOOM * 0.8, 0.05, 20);

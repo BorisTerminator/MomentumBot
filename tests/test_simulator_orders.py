@@ -1,7 +1,7 @@
 from engine.state import Bar
 from engine.config import SimConfig
 from engine.simulator import Simulator
-from engine.orders import Order, Side, OrderStatus
+from engine.orders import Order, Side, OrderStatus, OrderType
 
 def _bar(i, o, h, l, c, v=1.0):
     t = i * 60_000
@@ -62,3 +62,15 @@ def test_filled_order_marked_filled():
     sim.submit([o])
     sim.step()
     assert o.status == OrderStatus.FILLED
+
+def test_market_order_no_lookahead_fills_next_bar_open():
+    # подаём market после bar0; наливается на bar1 по его open ± slippage, не на bar0
+    bars = [_bar(0, 0.100, 0.100, 0.100, 0.100), _bar(1, 0.102, 0.103, 0.101, 0.102)]
+    sim = Simulator(bars, SimConfig(maker_fee=0.0, taker_fee=0.0005, slippage=0.001))
+    s0 = sim.step()                                  # увидели bar0
+    assert s0.fills == []
+    sim.submit([Order(id=1, side=Side.BUY, price=0.0, qty=100.0, type=OrderType.MARKET)])
+    s1 = sim.step()                                  # наливается на bar1 open
+    assert len(s1.fills) == 1
+    assert s1.fills[0].price == 0.102 * (1.0 + 0.001)
+    assert len(s1.positions) == 1 and s1.positions[0].side == Side.BUY

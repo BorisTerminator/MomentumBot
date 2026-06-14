@@ -1,5 +1,5 @@
 from engine.state import Bar
-from engine.orders import Order, Side
+from engine.orders import Order, Side, OrderType
 from engine.fills import resolve_fills
 
 def _bar(o, h, l, c, t=240000):
@@ -53,3 +53,31 @@ def test_sell_limit_gap_through_fills_at_limit():
     o = Order(id=1, side=Side.SELL, price=0.101, qty=100.0)
     fills = resolve_fills(bar, [o], maker_fee=0.0022)
     assert len(fills) == 1 and fills[0].price == 0.101
+
+# --- MARKET (тейкер): безусловный fill по open ± slippage, taker-комиссия ---
+
+def test_market_buy_fills_at_open_plus_slippage():
+    bar = _bar(0.100, 0.101, 0.099, 0.1005)
+    o = Order(id=1, side=Side.BUY, price=0.0, qty=100.0, type=OrderType.MARKET)
+    fills = resolve_fills(bar, [o], maker_fee=0.0022, taker_fee=0.0005, slippage=0.001)
+    assert len(fills) == 1
+    f = fills[0]
+    assert f.price == 0.100 * (1.0 + 0.001)            # хуже open для покупки
+    assert f.fee == f.price * 100.0 * 0.0005           # taker, не maker
+
+def test_market_sell_fills_at_open_minus_slippage():
+    bar = _bar(0.100, 0.101, 0.099, 0.1005)
+    o = Order(id=2, side=Side.SELL, price=0.0, qty=50.0, type=OrderType.MARKET)
+    fills = resolve_fills(bar, [o], maker_fee=0.0022, taker_fee=0.0005, slippage=0.001)
+    assert len(fills) == 1
+    assert fills[0].price == 0.100 * (1.0 - 0.001)     # хуже open для продажи
+
+def test_market_fills_unconditionally_even_without_penetration():
+    # узкий бар, никакой лимит бы не проник, но market всё равно наливается
+    bar = _bar(0.100, 0.1001, 0.0999, 0.100)
+    o = Order(id=3, side=Side.BUY, price=0.0, qty=10.0, type=OrderType.MARKET,
+              reduce_only=True, target_position_id=7, tag="stop")
+    fills = resolve_fills(bar, [o], maker_fee=0.0, taker_fee=0.0005, slippage=0.0)
+    assert len(fills) == 1 and fills[0].price == 0.100
+    assert fills[0].reduce_only and fills[0].target_position_id == 7
+    assert fills[0].tag == "stop"

@@ -10,6 +10,7 @@ class Side(Enum):
 
 class OrderType(Enum):
     LIMIT = "limit"
+    MARKET = "market"
 
 
 class OrderStatus(Enum):
