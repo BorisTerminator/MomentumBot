@@ -54,6 +54,9 @@ class RewardConfig:
                                 # синтетический «налог на сделку» (анти-скальп), не зависит от костов
     min_hold_bars: int = 0      # жёсткий min-hold: первые N баров после открытия «закрыть»
                                 # ЗАПРЕЩЕНО маской (физический запрет скальпа; авто-стоп не задет)
+    # --- штраф за возврат нереализованной прибыли от пика (учим фиксировать профит) ---
+    giveback_penalty: float = 0.0   # коэф. штрафа за откат прибыли от пика (R-ед., 0 = выкл)
+    giveback_deadband: float = 0.0  # не штрафуем мелкие откаты < deadband (в R)
 
 
 class TradingEnv(gym.Env):
@@ -103,6 +106,8 @@ class TradingEnv(gym.Env):
         self._stop_price = None
         self._risk_dollars = None   # риск сделки (1R в деньгах), захват на открытии
         self._steps_in_pos = 0      # баров в текущей позиции (для жёсткого min-hold)
+        self._peak_R = 0.0          # пик нереализованной прибыли сделки (R), для giveback
+        self._prev_dd = 0.0         # отданная от пика прибыль на прошлом шаге (R)
 
     # --- НАГРАДА = Δequity (прирост капитала за шаг, mark-to-market) ---
 
@@ -133,6 +138,21 @@ class TradingEnv(gym.Env):
         shaped -= self.cfg.trade_penalty           # «налог на сделку»: мелкие сделки в минус
         R_clamped = max(self.cfg.r_clamp_lo, min(self.cfg.r_clamp_hi, R))
         return self.cfg.reward_scale * shaped, R_clamped
+
+    def _giveback_reward(self, cur_R):
+        """Штраф (в R, >=0) за откат нереализованной прибыли от ПИКА на ТЕКУЩЕМ шаге.
+
+        Учит фиксировать профит: дошёл до большого плюса — не отдавай. Платится ПОБАРНО
+        (не на закрытии), поэтому не съедается дисконтом на длинных холдах. Штрафуется
+        только ОТДАННАЯ прибыль (от пика к нулю); чистый убыток не трогаем — это дело стопа.
+        """
+        if cur_R > self._peak_R:
+            self._peak_R = cur_R
+        given_back = self._peak_R - max(cur_R, 0.0)          # сколько прибыли отдали (0..peak)
+        eff = max(0.0, given_back - self.cfg.giveback_deadband)
+        delta = max(0.0, eff - self._prev_dd)                # прирост отката за этот шаг
+        self._prev_dd = eff
+        return delta
 
     # --- маска допустимых действий (для action masking / MaskablePPO) ---
 
@@ -191,6 +211,7 @@ class TradingEnv(gym.Env):
             else:                                      # стопа нет → fallback 1·ATR
                 a = atr(state.closed_5m, self.env.feature_config.atr_period)
                 self._risk_dollars = a * pos.qty
+            self._peak_R, self._prev_dd = 0.0, 0.0     # новая сделка → сброс пика прибыли
             event = "open"
         elif was_in_pos and not now_in_pos:            # закрылись (сам или стопом)
             event = "close"
@@ -207,6 +228,11 @@ class TradingEnv(gym.Env):
         if event == "close":                                     # выпуклая R-награда (громко)
             r_term, R_info = self._terminal_reward()
             reward += r_term
+        elif (self.cfg.giveback_penalty > 0 and now_in_pos       # штраф за откат прибыли от пика
+              and self._risk_dollars):
+            qty = state.positions[0].qty
+            cur_R = self._side * (state.price - self._entry_price) * qty / self._risk_dollars
+            reward -= self.cfg.reward_scale * self.cfg.giveback_penalty * self._giveback_reward(cur_R)
 
         self._in_position = now_in_pos
         self._steps_in_pos = self._steps_in_pos + 1 if now_in_pos else 0   # для min-hold

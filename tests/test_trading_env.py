@@ -245,6 +245,33 @@ def test_min_hold_default_zero():
     assert RewardConfig().min_hold_bars == 0   # по умолчанию выключен (обратная совместимость)
 
 
+# --- Giveback: штраф за возврат прибыли от пика (учим фиксировать профит) ---
+
+def test_giveback_fields_default_off():
+    cfg = RewardConfig()
+    assert cfg.giveback_penalty == 0.0
+    assert cfg.giveback_deadband == 0.0
+
+
+def test_giveback_reward_penalizes_erosion_from_peak():
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(giveback_penalty=0.5, giveback_deadband=0.3))
+    # последовательность нереализованного R (пик растёт → откат)
+    assert tenv._giveback_reward(0.0) == 0.0
+    assert tenv._giveback_reward(1.0) == 0.0          # пик растёт — штрафа нет
+    assert tenv._giveback_reward(2.0) == 0.0
+    assert abs(tenv._giveback_reward(1.5) - 0.2) < 1e-9   # отдал 0.5, минус deadband 0.3 = 0.2
+    assert abs(tenv._giveback_reward(1.0) - 0.5) < 1e-9   # всего отдал 0.7, добавка за шаг = 0.5
+    assert tenv._giveback_reward(2.5) == 0.0          # новый пик → штрафа нет
+    assert tenv._giveback_reward(2.5) == 0.0
+
+
+def test_giveback_no_penalty_for_pure_loss():
+    # пика прибыли не было → откат «вниз» не штрафуется (это работа стопа/терминала)
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(giveback_penalty=0.5, giveback_deadband=0.0))
+    assert tenv._giveback_reward(-1.0) == 0.0
+    assert tenv._giveback_reward(-2.0) == 0.0
+
+
 def test_min_hold_masks_close_until_elapsed():
     # жёсткий min-hold: первые N баров после открытия закрытие физически запрещено маской
     tenv = TradingEnv(_env(fee=0.0), RewardConfig(stop_atr_mult=0, min_hold_bars=3))
