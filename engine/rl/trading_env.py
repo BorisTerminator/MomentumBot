@@ -17,6 +17,18 @@ from engine.levels.indicators import atr
 from engine.orders import Order, OrderType, Side
 
 
+def convex_reward(r, lam_gain, lam_loss, lo, hi):
+    """Выпуклая награда за R-мультипл: клампим R, затем r + lam·sign(r)·r².
+
+    Выпуклость → крупная сделка ценнее нескольких мелких (анти-скальп). lam_loss>lam_gain
+    → убыток штрафуется сильнее симметричной прибыли (loss aversion, «кнут»).
+    """
+    r = lo if r < lo else hi if r > hi else r
+    lam = lam_gain if r >= 0 else lam_loss
+    sign = 1.0 if r >= 0 else -1.0
+    return r + lam * sign * r * r
+
+
 @dataclass
 class RewardConfig:
     """Награда = прирост капитала за шаг (Δequity, mark-to-market) + параметры эпизода.
@@ -32,6 +44,12 @@ class RewardConfig:
     # --- структура эпизода и риск (Шаг 6) ---
     per_trade_episode: bool = True  # эпизод = ОДНА сделка (терминал на закрытии позиции)
     stop_atr_mult: float = 1.5      # авто-стоп на N·ATR от входа (0 = без стопа)
+    # --- форма награды: гибрид Δequity-shaping + выпуклая терминальная R-награда ---
+    w_dense: float = 0.15       # вес плотного Δequity-shaping (шёпот внутри сделки)
+    lam_gain: float = 0.5       # кривизна параболы для прибыли (конфетка)
+    lam_loss: float = 0.7       # кривизна для убытка (кнут сильнее: loss aversion)
+    r_clamp_lo: float = -2.0    # нижний кламп R (гэп за стоп)
+    r_clamp_hi: float = 6.0     # верхний кламп R (ограничение дисперсии)
 
 
 class TradingEnv(gym.Env):

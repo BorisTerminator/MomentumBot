@@ -133,3 +133,39 @@ def test_info_reports_trade_count():
     tenv.step(1)                                # открыли
     _, _, _, _, info = tenv.step(2)             # закрыли -> 1 завершённая сделка
     assert info["n_trades"] == 1
+
+
+# --- Task 1: выпуклая R-награда (форма) ---
+from engine.rl.trading_env import convex_reward
+
+
+def test_convex_reward_is_convex_on_gains():
+    # f(2) должно быть БОЛЬШЕ, чем 2*f(1): крупная сделка ценнее двух мелких
+    f1 = convex_reward(1.0, 0.5, 0.7, -2.0, 6.0)
+    f2 = convex_reward(2.0, 0.5, 0.7, -2.0, 6.0)
+    assert f1 == 1.5                 # 1 + 0.5*1*1
+    assert f2 == 4.0                 # 2 + 0.5*1*4
+    assert f2 > 2 * f1               # выпуклость
+
+
+def test_convex_reward_loss_aversion():
+    # убыток амплифицируется сильнее симметричной прибыли (lam_loss > lam_gain)
+    gain = convex_reward(1.0, 0.5, 0.7, -2.0, 6.0)
+    loss = convex_reward(-1.0, 0.5, 0.7, -2.0, 6.0)
+    assert loss == -1.7              # -1 + 0.7*(-1)*1
+    assert abs(loss) > gain
+
+
+def test_convex_reward_clamps_R():
+    # R за пределами клампа обрезается до границ ДО возведения в квадрат
+    assert convex_reward(10.0, 0.5, 0.7, -2.0, 6.0) == convex_reward(6.0, 0.5, 0.7, -2.0, 6.0)
+    assert convex_reward(-5.0, 0.5, 0.7, -2.0, 6.0) == convex_reward(-2.0, 0.5, 0.7, -2.0, 6.0)
+
+
+def test_reward_config_has_new_fields():
+    cfg = RewardConfig()
+    assert cfg.w_dense == 0.15
+    assert cfg.lam_gain == 0.5
+    assert cfg.lam_loss == 0.7
+    assert cfg.r_clamp_lo == -2.0
+    assert cfg.r_clamp_hi == 6.0
