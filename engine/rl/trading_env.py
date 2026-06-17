@@ -50,6 +50,8 @@ class RewardConfig:
     lam_loss: float = 0.7       # кривизна для убытка (кнут сильнее: loss aversion)
     r_clamp_lo: float = -2.0    # нижний кламп R (гэп за стоп)
     r_clamp_hi: float = 6.0     # верхний кламп R (ограничение дисперсии)
+    trade_penalty: float = 0.0  # штраф за сделку (R-ед.): сделка в плюс лишь при f(R)>penalty
+                                # синтетический «налог на сделку» (анти-скальп), не зависит от костов
 
 
 class TradingEnv(gym.Env):
@@ -125,6 +127,7 @@ class TradingEnv(gym.Env):
         R = net / risk
         shaped = convex_reward(R, self.cfg.lam_gain, self.cfg.lam_loss,
                                self.cfg.r_clamp_lo, self.cfg.r_clamp_hi)
+        shaped -= self.cfg.trade_penalty           # «налог на сделку»: мелкие сделки в минус
         R_clamped = max(self.cfg.r_clamp_lo, min(self.cfg.r_clamp_hi, R))
         return self.cfg.reward_scale * shaped, R_clamped
 

@@ -219,3 +219,34 @@ def test_risk_fallback_without_stop():
     tenv.step(1)                                 # открыли без стопа
     assert tenv._stop_price is None
     assert tenv._risk_dollars > 0                # fallback по ATR сработал
+
+
+# --- Trade-penalty: штраф за сделку (анти-скальп) ---
+
+def test_trade_penalty_default_zero():
+    assert RewardConfig().trade_penalty == 0.0   # по умолчанию выключен (обратная совместимость)
+
+
+def test_trade_penalty_subtracted_from_terminal():
+    # терминальная награда = reward_scale * (f(R) - trade_penalty)
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(stop_atr_mult=1.5, w_dense=0.0,
+                                                  trade_penalty=0.3))
+    tenv.reset(seed=0)
+    tenv.step(1)                                 # открыли
+    _, r_close, _, _, i = tenv.step(2)           # закрыли
+    R = i["R"]
+    f = convex_reward(R, tenv.cfg.lam_gain, tenv.cfg.lam_loss,
+                      tenv.cfg.r_clamp_lo, tenv.cfg.r_clamp_hi)
+    expected = tenv.cfg.reward_scale * (f - 0.3)
+    assert abs(r_close - expected) < 1e-6
+
+
+def test_small_trade_net_negative_under_penalty():
+    # сделка с маленьким R (ниже порога) даёт ОТРИЦАТЕЛЬНУЮ терминальную награду
+    cfg = RewardConfig(trade_penalty=0.3)
+    small = cfg.reward_scale * (convex_reward(0.1, cfg.lam_gain, cfg.lam_loss,
+                                              cfg.r_clamp_lo, cfg.r_clamp_hi) - cfg.trade_penalty)
+    big = cfg.reward_scale * (convex_reward(2.0, cfg.lam_gain, cfg.lam_loss,
+                                            cfg.r_clamp_lo, cfg.r_clamp_hi) - cfg.trade_penalty)
+    assert small < 0                             # скальп штрафуется
+    assert big > 0                               # крупная сделка вознаграждается
