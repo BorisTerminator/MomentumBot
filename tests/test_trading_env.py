@@ -169,3 +169,53 @@ def test_reward_config_has_new_fields():
     assert cfg.lam_loss == 0.7
     assert cfg.r_clamp_lo == -2.0
     assert cfg.r_clamp_hi == 6.0
+
+
+# --- Task 2: захват риска + терминальная R-награда ---
+
+def test_risk_captured_from_stop_on_open():
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(stop_atr_mult=1.5))
+    tenv.reset(seed=0)
+    tenv.step(1)                                 # открыли лонг
+    pos = tenv._last_state.positions[0]
+    expected = abs(tenv._entry_price - tenv._stop_price) * pos.qty
+    assert tenv._risk_dollars == expected
+    assert tenv._risk_dollars > 0
+
+
+def test_terminal_reward_paid_once_on_close():
+    # на открытии/удержании reward_close не платится; на закрытии — выпуклая R-награда
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(stop_atr_mult=1.5, w_dense=0.0))
+    tenv.reset(seed=0)
+    _, r_open, _, _, i_open = tenv.step(1)       # открыли (w_dense=0 → dense=0)
+    assert i_open["R"] is None
+    assert r_open == 0.0
+    _, r_close, _, _, i_close = tenv.step(2)     # закрыли
+    assert i_close["event"] == "close"
+    assert i_close["R"] is not None
+    # награда закрытия = reward_scale * convex_reward(R)
+    R = i_close["R"]
+    expected = tenv.cfg.reward_scale * convex_reward(
+        R, tenv.cfg.lam_gain, tenv.cfg.lam_loss, tenv.cfg.r_clamp_lo, tenv.cfg.r_clamp_hi)
+    assert abs(r_close - expected) < 1e-6
+
+
+def test_hybrid_step_has_dense_plus_terminal():
+    # на НЕ-закрывающем шаге награда = только dense-часть (w_dense * scaled Δequity)
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(stop_atr_mult=0, w_dense=0.15))
+    tenv.reset(seed=0)
+    tenv.step(1)                                 # открыли
+    prev_eq = tenv._prev_equity
+    _, r_hold, _, _, i_hold = tenv.step(1)       # держим (добор no-op)
+    assert i_hold["event"] == "hold_pos"
+    assert i_hold["R"] is None
+    expected = 0.15 * 100.0 * (i_hold["equity"] - prev_eq) / tenv._start_capital
+    assert abs(r_hold - expected) < 1e-6
+
+
+def test_risk_fallback_without_stop():
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(stop_atr_mult=0))
+    tenv.reset(seed=0)
+    tenv.step(1)                                 # открыли без стопа
+    assert tenv._stop_price is None
+    assert tenv._risk_dollars > 0                # fallback по ATR сработал

@@ -97,6 +97,7 @@ class TradingEnv(gym.Env):
         self._prev_equity = None    # equity на прошлом шаге (для Δequity-награды)
         self._stop_oid = None       # id активного стоп-ордера (None = нет)
         self._stop_price = None
+        self._risk_dollars = None   # риск сделки (1R в деньгах), захват на открытии
 
     # --- НАГРАДА = Δequity (прирост капитала за шаг, mark-to-market) ---
 
@@ -110,6 +111,22 @@ class TradingEnv(gym.Env):
         r = self.cfg.reward_scale * (equity - self._prev_equity) / self._start_capital
         self._prev_equity = equity
         return r
+
+    def _terminal_reward(self):
+        """Выпуклая награда за R-мультипл закрытой сделки. Возвращает (reward, R).
+
+        R = net_realized_pnl / risk; net = gross pnl − комиссии; risk захвачен на открытии.
+        """
+        trade = self.env._sim.trades[-1]
+        net = trade.pnl - trade.fees
+        risk = self._risk_dollars
+        if not risk or risk <= 0:
+            return 0.0, 0.0
+        R = net / risk
+        shaped = convex_reward(R, self.cfg.lam_gain, self.cfg.lam_loss,
+                               self.cfg.r_clamp_lo, self.cfg.r_clamp_hi)
+        R_clamped = max(self.cfg.r_clamp_lo, min(self.cfg.r_clamp_hi, R))
+        return self.cfg.reward_scale * shaped, R_clamped
 
     # --- маска допустимых действий (для action masking / MaskablePPO) ---
 
@@ -161,6 +178,11 @@ class TradingEnv(gym.Env):
             self._entry_price = pos.entry_price
             self._side = 1 if pos.side == Side.BUY else -1
             self._place_stop(state)                    # авто-стоп на N·ATR от входа
+            if self._stop_price is not None:           # 1R = дистанция до стопа в деньгах
+                self._risk_dollars = abs(self._entry_price - self._stop_price) * pos.qty
+            else:                                      # стопа нет → fallback 1·ATR
+                a = atr(state.closed_5m, self.env.feature_config.atr_period)
+                self._risk_dollars = a * pos.qty
             event = "open"
         elif was_in_pos and not now_in_pos:            # закрылись (сам или стопом)
             event = "close"
@@ -172,7 +194,11 @@ class TradingEnv(gym.Env):
             event = "hold_flat"
 
         uPNL = self._upnl(state)
-        reward = self._reward(state.equity)            # = Δequity (mark-to-market)
+        reward = self.cfg.w_dense * self._reward(state.equity)   # плотный shaping (шёпот)
+        R_info = None
+        if event == "close":                                     # выпуклая R-награда (громко)
+            r_term, R_info = self._terminal_reward()
+            reward += r_term
 
         self._in_position = now_in_pos
         if not now_in_pos:
@@ -186,6 +212,7 @@ class TradingEnv(gym.Env):
         info = {"event": event, "intent": intent, "equity": state.equity,
                 "uPNL": uPNL, "in_pos": now_in_pos, "exit_reason": exit_reason,
                 "n_trades": len(self.env._sim.trades),  # завершённых сделок за чанк
+                "R": R_info,                            # R-мультипл закрытой сделки (или None)
                 "action_mask": self.action_masks()}
         return obs, float(reward), terminated, truncated, info
 
