@@ -11,6 +11,7 @@ class Side(Enum):
 class OrderType(Enum):
     LIMIT = "limit"
     MARKET = "market"
+    STOP = "stop"       # стоп-маркет: триггерится по касанию цены, наливается как тейкер
 
 
 class OrderStatus(Enum):

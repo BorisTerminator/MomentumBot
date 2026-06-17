@@ -75,32 +75,61 @@ def test_zero_fee_trade_has_no_fees():
     assert trade.fees == 0.0
 
 
-def test_reward_early_loss_is_big_penalty():
-    tenv = TradingEnv(_env(), RewardConfig(early_loss_penalty=5.0, min_hold_5m=5))
-    tenv._pos_5m_bars = 0                        # вышли сразу
-    assert tenv.reward("close", uPNL=-0.01, koeff=5.0) == -5.0
+def test_reward_is_scaled_equity_delta():
+    tenv = TradingEnv(_env(), RewardConfig(reward_scale=100.0))
+    tenv._start_capital = 1000.0
+    tenv._prev_equity = 1000.0
+    assert tenv._reward(1010.0) == 1.0          # +1% капитала
+    assert tenv._prev_equity == 1010.0          # prev обновился
+    assert tenv._reward(1005.0) == -0.5         # просадка -0.5%
 
 
-def test_reward_patient_loss_is_not_big_penalty():
-    tenv = TradingEnv(_env(), RewardConfig(early_loss_penalty=5.0, min_hold_5m=5))
-    tenv._pos_5m_bars = 10                       # выждал > min_hold_5m
-    assert tenv.reward("close", uPNL=-0.01, koeff=5.0) != -5.0
-
-
-def test_reward_win_gets_bonus():
-    cfg = RewardConfig(win_bonus=1.0)
-    tenv = TradingEnv(_env(), cfg)
-    tenv._pos_5m_bars = 0
-    # для uPNL>0: base + win_bonus, и точно не штраф за ранний выход
-    r = tenv.reward("close", uPNL=0.01, koeff=5.0)
-    assert r != -cfg.early_loss_penalty
-    assert r > tenv.reward("close", uPNL=0.01, koeff=5.0) - cfg.win_bonus - 1e-9
-
-
-def test_market_koeff_grows_with_activity():
-    cfg = RewardConfig(use_market_koeff=False, koeff_const=7.0)
-    tenv = TradingEnv(_env(), cfg)
+def test_flat_step_reward_is_zero():
+    tenv = TradingEnv(_env(), RewardConfig())
     tenv.reset(seed=0)
-    # с выключенным флагом koeff = const
-    _, _, _, _, info = tenv.step(0)
-    assert info["koeff"] == 7.0
+    _, r, _, _, info = tenv.step(0)             # флэт: equity не меняется -> 0
+    assert info["event"] == "hold_flat"
+    assert r == 0.0
+
+
+def test_per_trade_episode_terminates_on_close():
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(per_trade_episode=True, stop_atr_mult=0))
+    tenv.reset(seed=0)
+    _, _, term, _, _ = tenv.step(1)             # открыли
+    assert term is False
+    _, _, term, _, info = tenv.step(2)          # закрыли -> терминал per-trade
+    assert info["event"] == "close"
+    assert term is True
+
+
+def test_stop_order_placed_on_long_open():
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(stop_atr_mult=1.5))
+    tenv.reset(seed=0)
+    tenv.step(1)                                # открыли лонг
+    assert tenv._stop_oid is not None
+    assert tenv._stop_price < tenv._entry_price  # стоп лонга ниже входа
+    # стоп подан как reduce-only STOP-ордер (в pending или активных)
+    pending = tenv.env._sim._pending + tenv.env._sim._open_orders
+    stops = [o for o in pending if o.tag == "stop"]
+    assert len(stops) == 1 and stops[0].reduce_only
+
+
+def test_chunk_continues_same_env_without_rewarmup():
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(per_trade_episode=True, stop_atr_mult=0))
+    tenv.reset(seed=0)
+    env_obj = tenv.env
+    tenv.step(1)
+    _, _, term, _, _ = tenv.step(2)             # одна сделка -> терминал
+    assert term is True
+    idx_before = tenv.env.step_index
+    tenv.reset(seed=0)                           # должен ПРОДОЛЖИТЬ чанк
+    assert tenv.env is env_obj                   # движок не пересоздан
+    assert tenv.env.step_index == idx_before     # без отката на прогрев
+
+
+def test_info_reports_trade_count():
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig())
+    tenv.reset(seed=0)
+    tenv.step(1)                                # открыли
+    _, _, _, _, info = tenv.step(2)             # закрыли -> 1 завершённая сделка
+    assert info["n_trades"] == 1

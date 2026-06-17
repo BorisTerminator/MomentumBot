@@ -23,6 +23,18 @@ def resolve_fills(bar: Bar, orders: list[Order], maker_fee: float,
             else:
                 px = bar.open * (1.0 - slippage)
             fee = px * o.qty * taker_fee
+        elif o.type == OrderType.STOP:
+            # стоп триггерится по КАСАНИЮ (не строгому проколу) и наливается как тейкер.
+            # На гэпе сквозь стоп исполняемся по open (хуже стопа) — честно/пессимистично.
+            if o.side == Side.SELL:                       # стоп лонга: цена упала к стопу
+                if bar.low > o.price:
+                    continue
+                px = min(o.price, bar.open) * (1.0 - slippage)
+            else:                                         # стоп шорта: цена выросла к стопу
+                if bar.high < o.price:
+                    continue
+                px = max(o.price, bar.open) * (1.0 + slippage)
+            fee = px * o.qty * taker_fee
         else:
             penetrated = (
                 (o.side == Side.BUY and bar.low < o.price)

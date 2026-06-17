@@ -115,7 +115,8 @@ class VizRecorder:
             shape = "triangle-up" if fll.side == Side.BUY else "triangle-down"
             self._markers.append(
                 marker(len(self._bars_5m), fll.price, shape, "entry"))
-        ov.extend(self._markers)
+        # NB: маркеры НЕ кладём в каждый кадр — это O(кадры×маркеры) и раздувает JSON
+        # до гигабайтов при тысячах сделок. Отдаём их один раз статическим слоем в export().
         if extra:
             ov.extend(extra)
 
@@ -145,7 +146,7 @@ class VizRecorder:
 
     def export(self, path):
         doc = {"meta": self._meta(), "bars_5m": self._bars_5m,
-               "frames": self._frames}
+               "frames": self._frames, "markers": self._markers}
         if path is not None:
             Path(path).write_text(
                 json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")

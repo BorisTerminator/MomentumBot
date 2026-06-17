@@ -194,6 +194,16 @@ function render() {
       });
     }
   }
+  // статические маркеры сделок (entry/exit): хранятся один раз на документ, без
+  // раздувания кадров; показываем только видимые и уже произошедшие (x <= n_closed)
+  if (DOC.markers) {
+    for (const o of DOC.markers) {
+      if (o.x < start || o.x > f.n_closed) continue;
+      const st = styleOf(o.style);
+      markerX.push(o.x); markerY.push(o.y);
+      markerSym.push(o.shape || 'circle'); markerColor.push(st.color);
+    }
+  }
   if (markerX.length) {
     traces.push({
       type: 'scatter', mode: 'markers', x: markerX, y: markerY,

@@ -105,16 +105,20 @@ def test_overlays_entry_stop_target_and_limits():
     assert h["stop"] == 0.1605 and h["target"] == 0.1672
 
 
-def test_fill_creates_persistent_marker():
+def test_fill_marker_is_static_layer_not_per_frame():
+    # маркеры сделок отдаются ОДИН раз статическим слоем doc["markers"], а НЕ копируются
+    # в каждый кадр (иначе O(кадры×маркеры) раздувает JSON до гигабайтов)
     fill = Fill(order_id=1, side=Side.BUY, price=0.099, qty=100.0,
                 fee=0.02, time=59_999)
     rec = VizRecorder(SimConfig())
     rec.capture(_state(0.099, fills=[fill]))
-    rec.capture(_state(0.100))   # marker persists into later frames
-    m0 = [o for o in rec._frames[0]["overlays"] if o["kind"] == "marker"]
-    m1 = [o for o in rec._frames[1]["overlays"] if o["kind"] == "marker"]
-    assert len(m0) == 1 and m0[0]["shape"] == "triangle-up"
-    assert len(m1) == 1   # still shown one frame later
+    rec.capture(_state(0.100))
+    # в кадрах маркеров нет
+    assert not any(o["kind"] == "marker"
+                   for fr in rec._frames for o in fr["overlays"])
+    # а в экспорте — ровно один статический маркер
+    doc = rec.export(None)
+    assert len(doc["markers"]) == 1 and doc["markers"][0]["shape"] == "triangle-up"
 
 
 def test_extra_overlays_passthrough():

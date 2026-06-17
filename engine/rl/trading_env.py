@@ -13,25 +13,25 @@ import numpy as np
 from gymnasium import spaces
 
 from engine.environment import Environment
-from engine.levels.indicators import atr, volume_sma
+from engine.levels.indicators import atr
 from engine.orders import Order, OrderType, Side
 
 
 @dataclass
 class RewardConfig:
-    """Параметры награды и поведения RL-агента (правятся отдельно от движка)."""
-    position_frac: float = 0.95      # доля equity на вход (MARKET)
-    # --- коэффициент активности рынка (ATR% + относит. объём), НЕ константа ---
-    use_market_koeff: bool = True    # масштабировать награду активностью рынка?
-    koeff_min: float = 3.0           # масштаб в тихом рынке (низкий ATR/объём)
-    koeff_max: float = 20.0          # масштаб в волатильном рынке (высокий ATR/объём)
-    koeff_const: float = 5.0         # если use_market_koeff=False — фикс. масштаб
-    # --- ветвление награды на закрытии ---
-    min_hold_5m: int = 5             # минимум закрытых 5m в позиции; раньше = «дёрганье»
-    early_loss_penalty: float = 5.0  # БОЛЬШОЙ штраф за убыточный ранний выход
-    win_bonus: float = 1.0           # бонус за прибыльное закрытие
-    loss_malus: float = 0.3          # штраф за убыточное (но не раннее) закрытие
-    idle_penalty_scale: float = 1.0  # масштаб растущего штрафа за простой во флэте
+    """Награда = прирост капитала за шаг (Δequity, mark-to-market) + параметры эпизода.
+
+    Награда буквально равна заработанным деньгам, поэтому читить нечем: держать
+    убыток = отрицательная награда каждый шаг. «Сделки ради сделок» гасят ИЗДЕРЖКИ
+    (задаются в `SimConfig`): каждый round-trip списывает комиссию → бессмысленная
+    сделка убыточна. Подкупа за активность НЕТ: флэт честно даёт 0.
+    """
+    position_frac: float = 0.95     # доля equity на вход (MARKET)
+    reward_scale: float = 100.0     # награда = scale * Δequity / стартовый капитал
+                                    # (scale=100 → награда в % капитала; сумма = % доходности)
+    # --- структура эпизода и риск (Шаг 6) ---
+    per_trade_episode: bool = True  # эпизод = ОДНА сделка (терминал на закрытии позиции)
+    stop_atr_mult: float = 1.5      # авто-стоп на N·ATR от входа (0 = без стопа)
 
 
 class TradingEnv(gym.Env):
@@ -45,7 +45,11 @@ class TradingEnv(gym.Env):
     Бессмысленные действия прячутся маской `action_masks()` (для MaskablePPO).
 
     observation = вектор фич (он уже несёт состояние позиции: pos_side/pos_upnl/pos_bars).
-    Эпизод стартует со случайной 5m-свечи train (`reset`) и длится `episode_bars`.
+
+    Эпизоды (Шаг 6): при `per_trade_episode` эпизод = ОДНА сделка (терминал на закрытии
+    позиции — сам вышел ИЛИ выбило авто-стопом на `stop_atr_mult·ATR`). Прогрев дорогой,
+    поэтому идём ЧАНКАМИ: случайный 2-дневный кусок прогревается один раз, а внутри каждая
+    сделка = отдельный gym-эпизод (`reset` продолжает тот же чанк, пока он не исчерпан).
     """
     metadata = {"render_modes": []}
 
@@ -58,7 +62,9 @@ class TradingEnv(gym.Env):
         dim = env.feature_dim                          # длина вектора фич (= 23 по дефолту)
         self.observation_space = spaces.Box(low=-np.inf, high=np.inf,
                                             shape=(dim,), dtype=np.float32)
+        self._start_capital = env.sim_config.starting_capital   # для нормировки награды
         self._oid = 0
+        self._sequential = False                       # режим валидации (без per-trade)
         self._reset_episode_state()
 
     # --- внутреннее состояние эпизода ---
@@ -66,56 +72,26 @@ class TradingEnv(gym.Env):
     def _reset_episode_state(self):
         self._last_state = None
         self._last_view = None
+        self._last_features = None
         self._in_position = False
         self._entry_price = None
         self._side = 0              # +1 лонг, -1 шорт, 0 флэт
-        self._pos_5m_bars = 0       # закрытых 5m в текущей позиции (для штрафа за дёрганье)
-        self._idle_5m_bars = 0      # закрытых 5m во флэте (для штрафа за простой)
+        self._prev_equity = None    # equity на прошлом шаге (для Δequity-награды)
+        self._stop_oid = None       # id активного стоп-ордера (None = нет)
+        self._stop_price = None
 
-    # --- коэффициент активности рынка (причинный: только закрытое прошлое) ---
+    # --- НАГРАДА = Δequity (прирост капитала за шаг, mark-to-market) ---
 
-    def _market_koeff(self, state):
-        """Масштаб награды из режима рынка ∈ [koeff_min, koeff_max].
+    def _reward(self, equity):
+        """Награда = scale * (прирост капитала за шаг) / стартовый капитал.
 
-        Это НЕ прогноз будущего, а характеристика ТЕКУЩЕГО режима по истории:
-        активность = смесь ATR% (амплитуда) и относительного объёма (rvol).
-        Тихий рынок → koeff_min (награда меньше), волатильный → koeff_max (больше).
+        Косты уже внутри `equity` (комиссии списаны движком), поэтому бессмысленные
+        сделки штрафуются автоматически. Сумма наград за эпизод телескопируется в
+        итоговую доходность — максимизируя награду, агент максимизирует прибыль.
         """
-        c = self.cfg
-        if not c.use_market_koeff:
-            return c.koeff_const
-        closed = state.closed_5m
-        if not closed:
-            return c.koeff_min
-        fc = self.env.feature_config
-        px = closed[-1].close
-        a = atr(closed, fc.atr_period)
-        atr_pct = min(100 * a / px, 5.0) / 5.0 if px > 0 else 0.0      # 0..1
-        vsma = volume_sma(closed, fc.vol_sma_period)
-        rvol = min(closed[-1].volume / vsma, 5.0) / 5.0 if vsma > 0 else 0.0  # 0..1
-        activity = 0.5 * atr_pct + 0.5 * rvol                          # 0..1
-        return c.koeff_min + (c.koeff_max - c.koeff_min) * activity
-
-    # --- НАГРАДА (ветвление по событию перехода позиции) ---
-
-    def reward(self, event, uPNL, koeff):
-        c = self.cfg
-        if event == "hold_flat":
-            # мягкий растущий штраф за простой: ~−5 к 5-му дню ожидания входа
-            return -c.idle_penalty_scale * ((self._idle_5m_bars ** 2 / 288) / (288 * 5))
-
-        side = 1 if uPNL > 0 else -1
-        base = (np.exp(uPNL) ** (4 / 5) - 4) * (koeff / 5) * side
-
-        if event in ("open", "hold_pos"):
-            return base                              # TODO: пер-степ награда за удержание
-
-        # event == "close":
-        if uPNL > 0:
-            return base + c.win_bonus                # прибыль → обычная награда + бонус
-        if self._pos_5m_bars < c.min_hold_5m:
-            return -c.early_loss_penalty             # убыток И рано → БОЛЬШОЙ штраф (не дёргайся)
-        return base - c.loss_malus                   # убыток, но выждал → обычная награда
+        r = self.cfg.reward_scale * (equity - self._prev_equity) / self._start_capital
+        self._prev_equity = equity
+        return r
 
     # --- маска допустимых действий (для action masking / MaskablePPO) ---
 
@@ -132,16 +108,24 @@ class TradingEnv(gym.Env):
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
-        if options and options.get("mode") == "sequential":
+        self._sequential = bool(options and options.get("mode") == "sequential")
+
+        if self._sequential:
             # детерминированный прогон по всему ряду (валидация/оценка)
             state, view, features = self.env.reset_sequential()
+        elif (self.cfg.per_trade_episode and self._last_features is not None
+              and not self._in_position and not self.env.done()):
+            # ПРОДОЛЖАЕМ текущий чанк: новая эпизод-сделка с того же места, без прогрева
+            state, view, features = self._last_state, self._last_view, self._last_features
         else:
-            # случайный старт эпизода; seed → воспроизводимость, иначе новый отрезок
+            # новый случайный чанк (прогрев один раз на чанк)
             rng = random.Random(int(self.np_random.integers(2**31)))
             state, view, features = self.env.reset_episode(rng)
+
         self._reset_episode_state()
-        self._last_state, self._last_view = state, view
+        self._last_state, self._last_view, self._last_features = state, view, features
         self._in_position = bool(state.positions) if state else False
+        self._prev_equity = state.equity if state else self._start_capital
         return self._obs(features), {}
 
     def step(self, action):
@@ -150,41 +134,40 @@ class TradingEnv(gym.Env):
         orders, intent = self._orders_for(int(action), was_in_pos)
         self.env.submit(orders)
         state, view, features = self.env.step()        # ордера наливаются здесь (next bar)
-        self._last_state, self._last_view = state, view
+        self._last_state, self._last_view, self._last_features = state, view, features
         now_in_pos = bool(state.positions)
 
+        exit_reason = None
         if not was_in_pos and now_in_pos:              # открылись
             pos = state.positions[0]
             self._entry_price = pos.entry_price
             self._side = 1 if pos.side == Side.BUY else -1
-            self._pos_5m_bars = 0
-            self._idle_5m_bars = 0
+            self._place_stop(state)                    # авто-стоп на N·ATR от входа
             event = "open"
-        elif was_in_pos and not now_in_pos:            # закрылись
+        elif was_in_pos and not now_in_pos:            # закрылись (сам или стопом)
             event = "close"
+            exit_reason = "stop" if any(f.tag == "stop" for f in state.fills) else "agent"
+            self._cancel_stop()                        # снять стоп, если выходил сам
         elif now_in_pos:                               # держим позицию
             event = "hold_pos"
-            if state.new_5m_closed:
-                self._pos_5m_bars += 1
         else:                                          # флэт
             event = "hold_flat"
-            if state.new_5m_closed:
-                self._idle_5m_bars += 1
 
         uPNL = self._upnl(state)
-        koeff = self._market_koeff(state)
-        reward = self.reward(event, uPNL, koeff)
+        reward = self._reward(state.equity)            # = Δequity (mark-to-market)
 
         self._in_position = now_in_pos
         if not now_in_pos:
             self._entry_price, self._side = None, 0
 
         obs = self._obs(features)
-        terminated = self.env.done()                   # конец эпизода (исчерпан отрезок)
+        # терминал: исчерпан чанк/данные ИЛИ (per-trade) закрылась позиция вне eval
+        terminated = self.env.done() or (
+            self.cfg.per_trade_episode and not self._sequential and event == "close")
         truncated = False
         info = {"event": event, "intent": intent, "equity": state.equity,
-                "uPNL": uPNL, "in_pos": now_in_pos, "koeff": round(koeff, 2),
-                "pos_5m": self._pos_5m_bars, "idle_5m": self._idle_5m_bars,
+                "uPNL": uPNL, "in_pos": now_in_pos, "exit_reason": exit_reason,
+                "n_trades": len(self.env._sim.trades),  # завершённых сделок за чанк
                 "action_mask": self.action_masks()}
         return obs, float(reward), terminated, truncated, info
 
@@ -209,6 +192,36 @@ class TradingEnv(gym.Env):
         side = Side.SELL if pos.side == Side.BUY else Side.BUY
         return [self._market(side, qty=pos.qty, reduce_only=True,
                              target_position_id=pos.id)], "close"
+
+    # --- авто-стоп по ATR ---
+
+    def _place_stop(self, state):
+        """Поставить защитный стоп на `stop_atr_mult·ATR` от входа (reduce-only STOP)."""
+        if self.cfg.stop_atr_mult <= 0:
+            return
+        a = atr(state.closed_5m, self.env.feature_config.atr_period)
+        if a <= 0:
+            return
+        pos = state.positions[0]
+        dist = self.cfg.stop_atr_mult * a
+        if self._side > 0:                             # лонг → стоп ниже, sell
+            self._stop_price = self._entry_price - dist
+            side = Side.SELL
+        else:                                          # шорт → стоп выше, buy
+            self._stop_price = self._entry_price + dist
+            side = Side.BUY
+        self._oid += 1
+        self._stop_oid = self._oid
+        self.env.submit([Order(id=self._oid, side=side, price=self._stop_price,
+                               qty=pos.qty, type=OrderType.STOP, reduce_only=True,
+                               target_position_id=pos.id, tag="stop")])
+
+    def _cancel_stop(self):
+        """Снять активный стоп (при выходе агентом; после срабатывания — no-op)."""
+        if self._stop_oid is not None:
+            self.env.cancel(self._stop_oid)
+        self._stop_oid = None
+        self._stop_price = None
 
     def _market(self, side, qty=None, reduce_only=False, target_position_id=None):
         self._oid += 1
