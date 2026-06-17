@@ -52,6 +52,8 @@ class RewardConfig:
     r_clamp_hi: float = 6.0     # верхний кламп R (ограничение дисперсии)
     trade_penalty: float = 0.0  # штраф за сделку (R-ед.): сделка в плюс лишь при f(R)>penalty
                                 # синтетический «налог на сделку» (анти-скальп), не зависит от костов
+    min_hold_bars: int = 0      # жёсткий min-hold: первые N баров после открытия «закрыть»
+                                # ЗАПРЕЩЕНО маской (физический запрет скальпа; авто-стоп не задет)
 
 
 class TradingEnv(gym.Env):
@@ -100,6 +102,7 @@ class TradingEnv(gym.Env):
         self._stop_oid = None       # id активного стоп-ордера (None = нет)
         self._stop_price = None
         self._risk_dollars = None   # риск сделки (1R в деньгах), захват на открытии
+        self._steps_in_pos = 0      # баров в текущей позиции (для жёсткого min-hold)
 
     # --- НАГРАДА = Δequity (прирост капитала за шаг, mark-to-market) ---
 
@@ -138,6 +141,8 @@ class TradingEnv(gym.Env):
         Прячет добор в свою сторону (он всё равно no-op), оставляя осмысленные ходы."""
         if not self._in_position:
             return np.array([True, True, True])      # флэт: жди / открой лонг / открой шорт
+        if self.cfg.min_hold_bars and self._steps_in_pos < self.cfg.min_hold_bars:
+            return np.array([True, False, False])    # min-hold: закрытие запрещено, только держать
         if self._side > 0:                           # в лонге: 1 — добор (прячем); 2 — закрыть
             return np.array([True, False, True])
         return np.array([True, True, False])         # в шорте: 2 — добор (прячем); 1 — закрыть
@@ -204,6 +209,7 @@ class TradingEnv(gym.Env):
             reward += r_term
 
         self._in_position = now_in_pos
+        self._steps_in_pos = self._steps_in_pos + 1 if now_in_pos else 0   # для min-hold
         if not now_in_pos:
             self._entry_price, self._side = None, 0
 

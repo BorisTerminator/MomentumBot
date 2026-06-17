@@ -241,6 +241,23 @@ def test_trade_penalty_subtracted_from_terminal():
     assert abs(r_close - expected) < 1e-6
 
 
+def test_min_hold_default_zero():
+    assert RewardConfig().min_hold_bars == 0   # по умолчанию выключен (обратная совместимость)
+
+
+def test_min_hold_masks_close_until_elapsed():
+    # жёсткий min-hold: первые N баров после открытия закрытие физически запрещено маской
+    tenv = TradingEnv(_env(fee=0.0), RewardConfig(stop_atr_mult=0, min_hold_bars=3))
+    tenv.reset(seed=0)
+    _, _, _, _, i = tenv.step(1)                  # открыли лонг (steps_in_pos=1)
+    assert i["event"] == "open"
+    assert list(tenv.action_masks()) == [True, False, False]   # только держать
+    tenv.step(0)                                  # держим (steps=2)
+    assert list(tenv.action_masks()) == [True, False, False]
+    tenv.step(0)                                  # держим (steps=3): min-hold истёк
+    assert list(tenv.action_masks()) == [True, False, True]    # лонг: закрытие (2) разрешено
+
+
 def test_small_trade_net_negative_under_penalty():
     # сделка с маленьким R (ниже порога) даёт ОТРИЦАТЕЛЬНУЮ терминальную награду
     cfg = RewardConfig(trade_penalty=0.3)
