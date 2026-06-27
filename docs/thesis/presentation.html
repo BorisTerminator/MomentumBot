@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Создание агента для работы на криптовалютном рынке — Б. Н. Разумовский</title>
+<style>
+  :root{
+    --bg0:#0a0e1a; --bg1:#111a30; --bg2:#0d1424;
+    --txt:#e8eef8; --muted:#94a3c0; --faint:#64748b;
+    --acc:#4f9dff; --acc2:#22d3ee; --grad:linear-gradient(120deg,#4f9dff,#22d3ee 60%,#34d399);
+    --ok:#34d399; --bad:#f87171; --warn:#fbbf24;
+    --card:rgba(255,255,255,.045); --line:rgba(255,255,255,.10);
+    --shadow:0 18px 50px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+    background:radial-gradient(1200px 700px at 75% -10%,#1b2c4d 0,transparent 60%),
+               radial-gradient(900px 600px at 0% 110%,#102542 0,transparent 55%),
+               linear-gradient(160deg,var(--bg0),var(--bg2) 55%,var(--bg1));
+    background-attachment:fixed;
+    color:var(--txt); overflow:hidden;
+  }
+  /* progress bar */
+  #bar{position:fixed;top:0;left:0;height:3px;width:0;background:var(--grad);z-index:50;transition:width .35s ease}
+  /* slide framework */
+  .deck{height:100vh;width:100vw;position:relative}
+  .slide{
+    position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;
+    padding:6vh 8vw;animation:fade .5s ease;
+  }
+  .slide.active{display:flex}
+  @keyframes fade{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .kicker{color:var(--acc2);font-weight:700;letter-spacing:.16em;text-transform:uppercase;font-size:.82rem;margin-bottom:.8rem}
+  h1{font-size:clamp(1.9rem,4.6vw,3.6rem);line-height:1.08;font-weight:800;letter-spacing:-.5px}
+  h2{font-size:clamp(1.5rem,3.4vw,2.5rem);font-weight:800;line-height:1.1;margin-bottom:.2rem}
+  .grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  p{color:var(--muted);font-size:clamp(1rem,1.5vw,1.28rem);line-height:1.55}
+  .lead{font-size:clamp(1.05rem,1.7vw,1.4rem);color:#cdd8ee}
+  ul{list-style:none;margin-top:1.2rem;display:flex;flex-direction:column;gap:.85rem}
+  li{position:relative;padding-left:2rem;color:#cdd8ee;font-size:clamp(1rem,1.5vw,1.26rem);line-height:1.5}
+  li::before{content:"";position:absolute;left:0;top:.55em;width:.7rem;height:.7rem;border-radius:50%;
+    background:var(--grad);box-shadow:0 0 14px rgba(79,157,255,.6)}
+  li b{color:#fff}
+  .hr{height:4px;width:74px;background:var(--grad);border-radius:4px;margin:1.1rem 0}
+  /* cards / grid */
+  .grid{display:grid;gap:1.1rem;margin-top:1.4rem}
+  .g2{grid-template-columns:1fr 1fr}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1.2rem 1.3rem;backdrop-filter:blur(6px)}
+  .card h3{font-size:1.12rem;margin-bottom:.45rem;color:#fff;display:flex;align-items:center;gap:.5rem}
+  .card p{font-size:1.02rem;line-height:1.5}
+  .card ul{margin-top:.4rem}
+  .card li{font-size:1rem;padding-left:1.6rem}
+  .card li::before{width:.55rem;height:.55rem;top:.5em}
+  .tag{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+    padding:.2rem .55rem;border-radius:999px;border:1px solid var(--line);color:var(--acc2)}
+  /* big stats */
+  .stats{display:flex;gap:2.4rem;flex-wrap:wrap;margin-top:1.6rem}
+  .stat .num{font-size:clamp(2rem,5vw,3.4rem);font-weight:800;line-height:1}
+  .stat .lbl{color:var(--muted);font-size:.98rem;margin-top:.35rem;max-width:13rem}
+  .num.ok{color:var(--ok)} .num.bad{color:var(--bad)} .num.acc{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  /* table */
+  table{width:100%;border-collapse:collapse;margin-top:1.2rem;font-size:clamp(.86rem,1.2vw,1.05rem)}
+  th,td{text-align:left;padding:.72rem .9rem;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--acc2);font-size:.8rem;letter-spacing:.05em;text-transform:uppercase;border-bottom:1px solid var(--acc)}
+  tbody tr:hover{background:rgba(255,255,255,.03)}
+  td b{color:#fff}
+  .c-ok{color:var(--ok);font-weight:700} .c-bad{color:var(--bad);font-weight:700} .c-mut{color:var(--faint)}
+  /* bar chart */
+  .chart{display:flex;align-items:flex-end;gap:1.1rem;height:32vh;margin-top:1.4rem;padding:0 .5rem}
+  .colwrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:.5rem}
+  .colval{font-weight:800;font-size:1rem}
+  .col{width:100%;max-width:90px;border-radius:10px 10px 0 0;background:var(--grad);transition:height .6s ease;min-height:4px}
+  .col.bad{background:linear-gradient(180deg,#f87171,#7f1d1d)}
+  .col.mut{background:linear-gradient(180deg,#475569,#1e293b)}
+  .col.ok{background:linear-gradient(180deg,#34d399,#065f46)}
+  .collbl{color:var(--muted);font-size:.82rem;text-align:center;line-height:1.2}
+  /* compare bars (trend) */
+  .cmp{margin-top:1.5rem;display:flex;flex-direction:column;gap:1.2rem;max-width:760px}
+  .cmprow{display:grid;grid-template-columns:200px 1fr 110px;align-items:center;gap:1rem}
+  .cmprow .nm{color:#cdd8ee;font-weight:600}
+  .track{height:26px;border-radius:8px;background:rgba(255,255,255,.06);position:relative;overflow:hidden}
+  .fill{height:100%;border-radius:8px}
+  .fill.up{background:linear-gradient(90deg,#22d3ee,#34d399)}
+  .fill.dn{background:linear-gradient(90deg,#f87171,#7f1d1d)}
+  .cmprow .vv{font-weight:800;text-align:right}
+  .callout{margin-top:1.5rem;padding:1.1rem 1.3rem;border-left:4px solid var(--acc);background:rgba(79,157,255,.08);border-radius:0 12px 12px 0}
+  .callout b{color:#fff}
+  .callout.warn{border-left-color:var(--warn);background:rgba(251,191,36,.08)}
+  .formula{font-family:"Cascadia Code",Consolas,monospace;background:rgba(0,0,0,.3);border:1px solid var(--line);
+    border-radius:12px;padding:.9rem 1.1rem;color:#dbe7ff;font-size:1.02rem;margin-top:1rem;display:inline-block}
+  .mono{font-family:"Cascadia Code",Consolas,monospace;font-size:.92em;color:#dbe7ff;white-space:nowrap}
+  /* timeline */
+  .timeline{display:flex;gap:.5rem;margin-top:1.5rem;height:74px}
+  .tl-seg{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px;text-align:center;padding:.5rem;color:#fff;font-weight:700;font-size:.95rem;gap:.2rem}
+  .tl-seg small{font-weight:500;color:rgba(255,255,255,.82);font-size:.78rem}
+  .tl-seg.warm{background:rgba(148,163,192,.20);border:1px dashed var(--line);color:#cdd8ee}
+  .tl-seg.live{background:var(--grad)}
+  .tl-seg.val{background:rgba(248,113,113,.16);border:1px solid rgba(248,113,113,.4);color:#fecaca}
+  /* footer */
+  .foot{position:fixed;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;
+    align-items:center;padding:0 8vw;color:var(--faint);font-size:.82rem;z-index:40;pointer-events:none}
+  .foot .t{letter-spacing:.04em}
+  kbd{font-family:inherit;border:1px solid var(--line);border-radius:6px;padding:.05rem .4rem;color:var(--muted)}
+  .center{align-items:center;text-align:center}
+  .center .hr{margin-left:auto;margin-right:auto}
+  .meta{margin-top:2.2rem;display:flex;flex-direction:column;gap:.45rem}
+  .meta .row{color:#cdd8ee;font-size:1.08rem}
+  .meta .row span{color:var(--muted)}
+  .pill{display:inline-flex;gap:.5rem;flex-wrap:wrap;margin-top:1.4rem}
+  .pill span{border:1px solid var(--line);border-radius:999px;padding:.35rem .8rem;color:var(--muted);font-size:.9rem}
+  .two{display:grid;grid-template-columns:1.05fr .95fr;gap:2.4rem;align-items:center}
+  @media (max-width:880px){.two,.g2,.g3{grid-template-columns:1fr}.cmprow{grid-template-columns:120px 1fr 80px}}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div class="deck" id="deck">
+
+  <!-- 1 ТИТУЛ -->
+  <section class="slide active center">
+    <div class="kicker">НИУ ВШЭ · Факультет компьютерных наук · 2026</div>
+    <h1>Создание агента<br>для работы на<br><span class="grad">криптовалютном рынке</span></h1>
+    <div class="hr"></div>
+    <p class="lead">Обучение с подкреплением для внутридневной торговли DOGE/USDT<br>и честная методология бэктеста торговых стратегий</p>
+    <div class="meta center">
+      <div class="row"><span>Выполнил:</span> &nbsp;Разумовский Борис Николаевич</div>
+      <div class="row"><span>Научный руководитель:</span> &nbsp;Бекларян Армен Левонович</div>
+    </div>
+    <div class="pill">
+      <span>Python 3.12</span><span>MaskablePPO · Gymnasium</span><span>Bybit · 18 мес. данных</span><span>DOGE/USDT</span>
+    </div>
+  </section>
+
+  <!-- 2 АКТУАЛЬНОСТЬ -->
+  <section class="slide">
+    <div class="kicker">Актуальность</div>
+    <h2>Рынок, который работает круглосуточно</h2>
+    <div class="hr"></div>
+    <p class="lead">Криптовалюты — полноценный финансовый рынок с оборотом деривативов &gt;100 млрд $ в сутки, но с особенностями, которые делают ручную торговлю крайне трудной.</p>
+    <div class="grid g2">
+      <div class="card"><h3>⏱ Непрерывность</h3><p>Торги идут 24/7/365 без клиринговых пауз — позиция может пойти против в любой момент, ручное слежение физически невозможно.</p></div>
+      <div class="card"><h3>📈 Волатильность</h3><p>Суточные движения альткоинов 5–20% — норма, а в периоды потрясений до 50–80%. Это и потенциал дохода, и высокая цена ошибки.</p></div>
+    </div>
+    <div class="callout">Отсюда задача — <b>автоматизировать принятие решений</b>: устранить эмоции, невозможность следить за рынком непрерывно и медленную реакцию на изменение ситуации.</div>
+  </section>
+
+  <!-- 3 ПОДХОДЫ -->
+  <section class="slide">
+    <div class="kicker">Глава 1 · обзор</div>
+    <h2>Три подхода к алгоритмической торговле</h2>
+    <div class="hr"></div>
+    <table>
+      <thead><tr><th>Подход</th><th>Идея</th><th>Ограничение</th></tr></thead>
+      <tbody>
+        <tr><td><b>Правила и индикаторы</b></td><td>MA, Боллинджер, RSI, каналы Дончиана</td><td>Жёсткость: одно правило в боковике и в тренде</td></tr>
+        <tr><td><b>ML с учителем</b></td><td>XGBoost / нейросеть предсказывает направление</td><td>Нужна разметка «правильного» действия; данные нестационарны</td></tr>
+        <tr><td><b>Обучение с подкреплением</b></td><td>Агент учится через взаимодействие, без разметки</td><td>Результат целиком зависит от среды и функции вознаграждения</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">RL устраняет проблему разметки и оптимизирует многошаговую стратегию. Он привлекателен как инструмент, способный «прочитать» структуру рынка — <b>но требует принципиально честной среды</b>.</div>
+  </section>
+
+  <!-- 4 ПРОБЛЕМА, ЦЕЛЬ, ЗАДАЧИ -->
+  <section class="slide">
+    <div class="kicker">Проблема · цель · задачи</div>
+    <h2>Главная ловушка RL в трейдинге — <span class="grad">неправильно настроенная среда</span></h2>
+    <div class="hr"></div>
+    <div class="two">
+      <div>
+        <p>Результаты обучения полностью определяются качеством среды. Заглядывание в будущее при расчёте признаков или идеализация исполнения ордеров делают агента невоспроизводимым в реальной торговле. Именно с этим проект столкнулся на раннем этапе.</p>
+        <div class="callout" style="margin-top:1.2rem"><b>Цель:</b> исследовать применимость RL к внутридневной торговле DOGE/USDT и выявить условия, при которых агент может быть прибыльным.</div>
+      </div>
+      <div class="card">
+        <h3>Задачи</h3>
+        <ul style="margin-top:.6rem">
+          <li>Построить <b>честный симулятор</b> без заглядывания в будущее</li>
+          <li>Разработать <b>пространство признаков</b> из причинных индикаторов</li>
+          <li>Обучить агента (<b>MaskablePPO</b>) и исследовать функцию вознаграждения</li>
+          <li>Проанализировать полученный результат и его причины</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 СРЕДА + УРОВНИ -->
+  <section class="slide">
+    <div class="kicker">Глава 2 · среда симуляции</div>
+    <h2>Симулятор: 1-минутный и 5-минутный таймфреймы в одном</h2>
+    <div class="hr"></div>
+    <div class="two">
+      <div>
+        <p>Среда — замена реального рынка, на которой агент совершает тысячи сделок без риска. Главное правило: <b>в момент решения агент не видит ни одного числа, недоступного в реальной торговле</b>.</p>
+        <ul style="margin-top:1rem">
+          <li><b>Решения</b> — в логике 5-минутного таймфрейма</li>
+          <li><b>Один шаг = 1 минута</b> — внутри 1-мин бара цена гарантированно прошла весь диапазон [L,H], исполнение моделируется точно</li>
+          <li><b>Исполнение:</b> лимитка ждёт строгого пробития уровня; стоп — как рыночная заявка по открытию следующего бара</li>
+          <li><b>Комиссия</b> тейкерская, в обе стороны</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>🧱 Как строятся уровни</h3>
+        <ul style="margin-top:.5rem">
+          <li><b>Свинги:</b> локальные экстремумы (радиус 3 бара) с фильтром по ATR — шум отсеивается</li>
+          <li><b>RANSAC:</b> в окне 1–30 дней ищется горизонтальный уровень, через который проходит максимум касаний</li>
+          <li><b>Сила уровня</b> S(L,t): сумма касаний с весом качества, объёма и затуханием по времени</li>
+        </ul>
+        <div class="formula">S(L,t) = Σ wⱼ·vⱼ·exp(−λ·(t−tⱼ))</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 ЭПИЗОДЫ -->
+  <section class="slide">
+    <div class="kicker">Глава 2 · эпизоды и прогрев</div>
+    <h2>Нарезка ряда на эпизоды</h2>
+    <div class="hr"></div>
+    <ul>
+      <li>Ряд делится на <b>обучение / валидацию</b> — 15% отрезано с конца и под обучение не идёт</li>
+      <li>Старт эпизода — <b>случайная 5-мин свеча</b> из обучающей части; эпизод-чанк ≈ <b>2 дня</b>, внутри него агент совершает много сделок</li>
+      <li>Сделка живёт, пока <b>агент сам её не закроет</b> либо <b>не сработает авто-стоп по ATR</b> (2,5 ATR)</li>
+      <li>Перед чанком — <b>прогрев</b>: история слева прокручивается вхолостую, чтобы медленные индикаторы дали корректные значения, а не шум</li>
+    </ul>
+    <div class="timeline">
+      <div class="tl-seg warm" style="flex:1">Прогрев<small>~1 день, без торговли</small></div>
+      <div class="tl-seg live" style="flex:2">Живой эпизод-чанк<small>~2 дня · много сделок</small></div>
+      <div class="tl-seg val" style="flex:1">Валидация<small>15% с конца, отрезана</small></div>
+    </div>
+  </section>
+
+  <!-- 7 ПРИЗНАКИ -->
+  <section class="slide">
+    <div class="kicker">Глава 2 · наблюдение агента</div>
+    <h2>23 признака в шести смысловых блоках</h2>
+    <div class="hr"></div>
+    <table>
+      <thead><tr><th>Блок</th><th>Вопрос</th><th>Призн.</th><th>Примеры</th></tr></thead>
+      <tbody>
+        <tr><td><b>A. Моментум</b></td><td>Куда и как быстро движется цена?</td><td>4</td><td>Смещение цены за 1 / 2 / 6 баров в единицах ATR (знаковое); RSI; наклон EMA</td></tr>
+        <tr><td><b>B. Объём</b></td><td>Насколько активны участники?</td><td>3</td><td>Объём / MA(объём); дисбаланс покупок и продаж</td></tr>
+        <tr><td><b>C. Волатильность</b></td><td>Тихий рынок или бурный?</td><td>3</td><td>ATR₅ / ATR₅₀; ширина канала в ATR</td></tr>
+        <tr><td><b>D. Эхолокация</b></td><td>Где расположены ценовые «стены»?</td><td>7</td><td>wall_dist, wall_str, reach_up/dn, echo_up/dn, corridor_pos</td></tr>
+        <tr><td><b>E. Канал</b></td><td>В каком режиме идёт рынок?</td><td>3</td><td>Угол RANSAC-канала; положение цены в канале</td></tr>
+        <tr><td><b>F. Позиция</b></td><td>Как идёт текущая сделка?</td><td>3</td><td>Нереализованный P&L в ATR; число баров удержания</td></tr>
+      </tbody>
+    </table>
+    <div class="two" style="margin-top:1.2rem;align-items:start">
+      <div class="callout" style="margin-top:0"><b>Нормировка через ATR.</b> Все расстояния и доходности — в единицах среднего истинного диапазона. «Уровень в 1,5 ATR» значит одно и то же при движении 0,5% и 5%: сеть масштабно-инвариантна и не переучивается на каждом ценовом диапазоне.</div>
+      <div>
+        <div class="formula" style="margin-top:0">TRᵢ = max(Hᵢ−Lᵢ, |Hᵢ−Cᵢ₋₁|, |Lᵢ−Cᵢ₋₁|)</div>
+        <p style="margin-top:.7rem;font-size:.98rem">Блоки A–E фиксируются на закрытии 5-мин свечи; блок F (позиция) обновляется каждую минуту. Итоговый вектор: <b>5 свечей × 23 + 3 = 118 чисел</b>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 ЭХОЛОКАЦИЯ + ЯКОРЬ -->
+  <section class="slide">
+    <div class="kicker">Глава 2 · ключевая идея</div>
+    <h2>Эхолокация уровней и <span class="grad">якорь</span></h2>
+    <div class="hr"></div>
+    <div class="two">
+      <div>
+        <p>Как летучая мышь строит картину пространства через эхо, агент строит картину рынка через расстояния до уровней вокруг цены. Семь признаков блока D дают полный обзор: ближайшая «стена» и её сила, свободное пространство вверх/вниз, плотность уровней с каждой стороны.</p>
+        <div class="callout" style="margin-top:1.1rem"><b>corridor_pos</b> с якорем позволяет агенту понимать не «где я на графике», а <b>«насколько я продвинулся в этой конкретной сделке»</b>.</div>
+      </div>
+      <div class="card">
+        <h3>⚓ Якорь</h3>
+        <p><b>Вне позиции</b> якорь = текущая цена: признак показывает близость к ближайшему уровню (≈1 → «почти у стены», момент для входа).</p>
+        <p style="margin-top:.8rem"><b>При открытии</b> якорь замораживается на цене входа:</p>
+        <div class="formula">corridor_pos = (P − P_entry) / (P_near − P_entry)</div>
+        <p style="margin-top:.8rem"><span class="c-mut">0</span> = «там, откуда вошёл» &nbsp;·&nbsp; <span class="c-ok">1</span> = «дошёл до цели». Это даёт обоснованное решение: фиксировать прибыль или ждать полного хода к уровню.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9 ТРЕНДОВЫЙ ОРИЕНТИР -->
+  <section class="slide">
+    <div class="kicker">Глава 3 · ориентир</div>
+    <h2>Что вообще работает на этих данных?</h2>
+    <div class="hr"></div>
+    <div class="two">
+      <div>
+        <p>Прежде чем учить агента — проверка: возможна ли прибыль в принципе? <b>Трендовая стратегия на канале Дончиана</b> через тот же честный движок:</p>
+        <ul style="margin-top:.9rem">
+          <li><b>Вход</b> — пробой 28-дневного максимума</li>
+          <li><b>Выход</b> — пробой 1-дневного минимума; только лонг</li>
+          <li><b>Механизм</b> — асимметрия выплат: режем убытки быстро, ведём прибыль на редких затяжных трендах</li>
+        </ul>
+      </div>
+      <div>
+        <div class="cmp" style="margin-top:0">
+          <div class="cmprow"><div class="nm">Трендовая стратегия</div><div class="track"><div class="fill up" style="width:62%"></div></div><div class="vv c-ok">+44%</div></div>
+          <div class="cmprow"><div class="nm">Купить и держать</div><div class="track"><div class="fill dn" style="width:100%"></div></div><div class="vv c-bad">−72%</div></div>
+        </div>
+        <div class="stats" style="margin-top:1.6rem;gap:1.8rem">
+          <div class="stat"><div class="num acc">9</div><div class="lbl">сделок за 1,5 года</div></div>
+          <div class="stat"><div class="num ok">−16%</div><div class="lbl">макс. просадка</div></div>
+          <div class="stat"><div class="num ok">3,14</div><div class="lbl">профит-фактор</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="callout"><b>Рынок не случаен</b> — прибыльная стратегия существует. Но её ценность — защита от просадок через асимметрию выплат на длинном горизонте, а <b>не прогноз направления</b>. Это контраст с внутридневной задачей агента.</div>
+  </section>
+
+  <!-- 10 ФУНКЦИЯ ВОЗНАГРАЖДЕНИЯ — ШЕСТЬ ФОРМУЛ -->
+  <section class="slide">
+    <div class="kicker">Глава 3 · главная инженерная задача</div>
+    <h2>Функция вознаграждения — «душа» задачи</h2>
+    <div class="hr"></div>
+    <p>Агент максимизирует сумму чисел, которые получает на каждом шаге. <b>Что именно вознаграждать</b> — главный вопрос: каждая формула дала своё поведение.</p>
+    <table>
+      <thead><tr><th>№</th><th>Награда</th><th>Последствие</th></tr></thead>
+      <tbody>
+        <tr><td><b>1</b></td><td><span class="mono">r = −ΔК</span> (ошибка знака)</td><td>🐛 <b>Взлом:</b> награда растёт за удержание убытка → открыл и не закрывает. <span class="c-mut">0 сделок</span></td></tr>
+        <tr><td><b>2</b></td><td><span class="mono">r = ΔК</span> за шаг</td><td>😴 <b>Плато «не торговать»:</b> бездействие выгоднее торговли с комиссиями. <span class="c-mut">0 сделок</span></td></tr>
+        <tr><td><b>3</b></td><td><span class="mono">r = ΔК − комиссия</span></td><td>🪚 <b>Пила:</b> ловит микродвижения, комиссии копятся. <span class="c-bad">2 919 сделок · −170%</span></td></tr>
+        <tr><td><b>4</b></td><td><span class="mono">f(R) = R + λ·sign(R)·R²</span></td><td>🪚 Крупные ценнее, но мелкие не убыточны → пилит сильнее. <span class="c-bad">3 562 · −40%</span></td></tr>
+        <tr><td><b>5</b></td><td><span class="mono">r = scale·(f(R) − штраф)</span></td><td>🧱 Штраф «впитан» функцией ценности — поведение не изменилось. <span class="c-bad">3 268</span></td></tr>
+        <tr><td><b>6</b></td><td><b>Маска:</b> запрет закрытия 30 баров <span class="c-mut">(не награда, а ограничение)</span></td><td>✅ Осмысленная торговля. <span class="c-ok">52 сделки · винрейт 16→48% · −6%</span></td></tr>
+      </tbody>
+    </table>
+    <div class="callout" style="font-size:.92rem;line-height:1.55;margin-top:1rem">
+      <b>Обозначения:</b>
+      <span class="mono">ΔК</span> — прирост капитала за шаг ·
+      <span class="mono">R</span> — R-мультипл = чистая прибыль ÷ риск ·
+      <span class="mono">риск (1R)</span> = |вход − стоп| × объём (захват на открытии) ·
+      <span class="mono">sign(R)</span> — знак сделки: +1 прибыль / −1 убыток ·
+      <span class="mono">λ</span> — кривизна параболы: <span class="mono">λ_gain 0,5</span> (прибыль) &lt; <span class="mono">λ_loss 0,7</span> (убыток сильнее — loss aversion) ·
+      <span class="mono">scale</span> — масштаб награды ·
+      <span class="mono">штраф</span> — «налог на сделку» в R-единицах (анти-скальп)
+      <br><b>Главный урок:</b> reward shaping не создаёт преимущество — жёсткое ограничение (маска) меняет поведение там, где штраф бессилен.
+    </div>
+  </section>
+
+  <!-- 11 ШЕСТЬ ИТЕРАЦИЙ -->
+  <section class="slide">
+    <div class="kicker">Глава 3 · итерации</div>
+    <h2>Шесть итераций функции вознаграждения</h2>
+    <div class="hr"></div>
+    <div class="chart">
+      <div class="colwrap"><div class="colval c-mut">взлом</div><div class="col mut" style="height:4%"></div><div class="collbl">1 · Инверт.<br>0 сделок</div></div>
+      <div class="colwrap"><div class="colval c-mut">плато</div><div class="col mut" style="height:4%"></div><div class="collbl">2 · Δкапитал<br>0 сделок</div></div>
+      <div class="colwrap"><div class="colval c-bad">−170%</div><div class="col bad" style="height:82%"></div><div class="collbl">3 · +комиссии<br>2 919</div></div>
+      <div class="colwrap"><div class="colval c-bad">−40%</div><div class="col bad" style="height:100%"></div><div class="collbl">4 · Выпуклая<br>3 562</div></div>
+      <div class="colwrap"><div class="colval c-mut">поглощён</div><div class="col bad" style="height:92%"></div><div class="collbl">5 · Штраф<br>3 268</div></div>
+      <div class="colwrap"><div class="colval c-ok">−6%</div><div class="col ok" style="height:9%"></div><div class="collbl">6 · Маска<br>52</div></div>
+    </div>
+    <p style="margin-top:.7rem;font-size:.96rem">Высота столбца — число сделок на проверке. Путь: взлом функции (вознаграждение за удержание убытка) → плато «не торговать» → «пила» из тысяч сделок → штрафы, которые агент научился игнорировать → и наконец осмысленная торговля через маску.</p>
+    <div class="callout warn"><b>Урок:</b> штраф — мягкое давление, которое агент нейтрализует; нужно было <b>жёсткое физическое ограничение</b>. Об этом — следующий слайд.</div>
+  </section>
+
+  <!-- 12 МАСКА ДЕЙСТВИЙ -->
+  <section class="slide">
+    <div class="kicker">Глава 3 · ключевое решение</div>
+    <h2>Маска действий: что и зачем мы запретили</h2>
+    <div class="hr"></div>
+    <div class="two">
+      <div>
+        <p>Алгоритм <b>MaskablePPO</b> позволяет на уровне среды запретить агенту выбирать недопустимые варианты — он физически не видит их как опцию.</p>
+        <h3 style="color:#fff;margin:1rem 0 .3rem">Что маскируем</h3>
+        <ul style="margin-top:.3rem">
+          <li><b>Недопустимые переходы:</b> открыть лонг при уже открытом лонге, закрыть при отсутствии позиции — агент не тратит обучение на их избегание</li>
+          <li><b>Минимальное удержание:</b> первые <b>30 баров</b> после входа закрытие запрещено (счётчик баров в позиции). Позиция не закрывается автоматически — просто агенту нельзя выйти раньше</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>⚖ Почему маска &gt; штраф</h3>
+        <p>При коротких эпизодах функция ценности «впитывает» штраф в базовую оценку состояния — сигнал «торгуй реже» исчезает. Маску же обойти обучением нельзя.</p>
+        <div class="stats" style="margin-top:1.2rem;gap:2rem">
+          <div class="stat"><div class="num acc">3268→52</div><div class="lbl">сделок (×63 меньше)</div></div>
+          <div class="stat"><div class="num ok">16→48%</div><div class="lbl">доля выигрышных</div></div>
+        </div>
+        <p style="margin-top:1rem;font-size:.96rem">Авто-стоп по ATR при этом продолжает защищать позицию независимо от маски.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 13 ПОЧЕМУ НЕ ПОЛУЧИЛОСЬ -->
+  <section class="slide">
+    <div class="kicker">Глава 3 · диагностика</div>
+    <h2>Почему агент не вышел в плюс</h2>
+    <div class="hr"></div>
+    <div class="grid g2">
+      <div class="card"><h3>🔍 Признаки не предсказывают направление</h3><p>Корреляция всех 23 признаков с будущим движением (10/30/60 баров): <b class="c-bad">макс. |r| = 0,05</b> — почти белый шум. Сила уровня тоже не даёт градации (сильные ≈ слабые).</p></div>
+      <div class="card"><h3>📉 Механический отбой от уровней</h3><p><b class="c-bad">−0,048% / сделку</b>, доля выигрышных 32,7% — не лучше случайных входов. Уровни описывают структуру рынка, но не его направление.</p></div>
+      <div class="card"><h3>⏳ Непредсказуемо на любом горизонте</h3><p>Свип учитель-ученик на горизонтах 1ч / 6ч / 1д / 3д: <b class="c-bad">AUC ≈ 0,5</b> и у линейной, и у нелинейной модели. Дело не в горизонте — сигнала нет.</p></div>
+      <div class="card"><h3>✅ Конвейер исправен</h3><p>Положительный контроль: на «оракуле» (знающем будущее) тот же агент даёт <b class="c-ok">+208%</b>. Значит провал — свойство <b>данных</b>, а не поломка среды или алгоритма.</p></div>
+    </div>
+    <div class="callout warn">Faint-сигнал на 5 мин существует, но тонет в <b>шуме рынка и транзакционных издержках</b>: при нулевых комиссиях ≈ безубыток, при реальных 0,055% — в минус.</div>
+  </section>
+
+  <!-- 14 ВЫВОДЫ -->
+  <section class="slide">
+    <div class="kicker">Заключение</div>
+    <h2>Выводы</h2>
+    <div class="hr"></div>
+    <div class="grid g3">
+      <div class="card"><h3>① Слабые признаки</h3><p>23 признака из OHLCV почти не коррелируют с будущим направлением. Направление DOGE не восстанавливает ни одна модель ни на одном горизонте. Следующий шаг — не усложнять алгоритм, а обогащать данные (стакан, поток сделок).</p></div>
+      <div class="card"><h3>② Шумный рынок</h3><p>Финансовый ряд на коротком масштабе крайне зашумлён; слабый сигнал перекрывается случайностью и комиссиями. Reward shaping не рисует эдж, которого нет в данных.</p></div>
+      <div class="card"><h3>③ Среда — необходимое условие</h3><p>Честная среда не гарантирует прибыль, но без неё обучение оптимизирует артефакт симулятора. OHLCV описывает рынок неполно — это предел текущего подхода.</p></div>
+    </div>
+    <div class="callout"><b>Отрицательный результат — тоже результат.</b> Доказано: направленного преимущества на внутридневном масштабе из OHLCV-признаков извлечь не удаётся. Построенная среда, эхолокация уровней с якорем и методология диагностики остаются пригодными инструментами для дальнейших экспериментов — с другими признаками и источниками данных.</div>
+  </section>
+
+</div>
+
+<div class="foot">
+  <div class="t">Б. Н. Разумовский · НИУ ВШЭ ФКН · 2026</div>
+  <div class="t"><kbd>←</kbd> <kbd>→</kbd> навигация · <span id="cnt">1 / 14</span></div>
+</div>
+
+<script>
+  const slides=[...document.querySelectorAll('.slide')];
+  const bar=document.getElementById('bar');
+  const cnt=document.getElementById('cnt');
+  let i=0;
+  function show(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    bar.style.width=((i)/(slides.length-1)*100)+'%';
+    cnt.textContent=(i+1)+' / '+slides.length;
+  }
+  function next(){show(i+1)} function prev(){show(i-1)}
+  document.addEventListener('keydown',e=>{
+    if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();next()}
+    else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();prev()}
+    else if(e.key==='Home'){show(0)} else if(e.key==='End'){show(slides.length-1)}
+  });
+  // click: right 60% = next, left 40% = prev
+  document.getElementById('deck').addEventListener('click',e=>{
+    (e.clientX > window.innerWidth*0.4) ? next() : prev();
+  });
+  // touch swipe
+  let tx=0;
+  addEventListener('touchstart',e=>tx=e.changedTouches[0].clientX,{passive:true});
+  addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>40)(dx<0?next():prev())},{passive:true});
+  show(0);
+</script>
+</body>
+</html>

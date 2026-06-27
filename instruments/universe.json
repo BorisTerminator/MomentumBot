@@ -1,0 +1,224 @@
+{
+  "train": [
+    "2026-01-01",
+    "2026-03-15"
+  ],
+  "test": [
+    "2026-03-16",
+    "2026-06-15"
+  ],
+  "universe": [
+    "SIRENUSDT",
+    "CLOUSDT",
+    "BEATUSDT",
+    "VVVUSDT",
+    "USELESSUSDT",
+    "HUSDT",
+    "IPUSDT",
+    "LITUSDT",
+    "FARTCOINUSDT",
+    "PUMPFUNUSDT",
+    "GRASSUSDT",
+    "XPLUSDT",
+    "SPXUSDT",
+    "ZROUSDT",
+    "SAHARAUSDT",
+    "ZECUSDT",
+    "VIRTUALUSDT",
+    "STGUSDT",
+    "RENDERUSDT",
+    "JTOUSDT",
+    "BIOUSDT",
+    "PENGUUSDT",
+    "AEROUSDT",
+    "WIFUSDT",
+    "1000PEPEUSDT",
+    "TAOUSDT",
+    "EIGENUSDT",
+    "1000BONKUSDT",
+    "ICPUSDT",
+    "HYPEUSDT"
+  ],
+  "ranking": [
+    {
+      "symbol": "SIRENUSDT",
+      "range_pct_day": 0.22767944291059933,
+      "turnover_usd": 12684324.841086082,
+      "days": 74
+    },
+    {
+      "symbol": "CLOUSDT",
+      "range_pct_day": 0.19905641003587196,
+      "turnover_usd": 13179871.778876215,
+      "days": 74
+    },
+    {
+      "symbol": "BEATUSDT",
+      "range_pct_day": 0.18862437447222416,
+      "turnover_usd": 14449454.639860947,
+      "days": 74
+    },
+    {
+      "symbol": "VVVUSDT",
+      "range_pct_day": 0.156685767035134,
+      "turnover_usd": 20906369.39907165,
+      "days": 74
+    },
+    {
+      "symbol": "USELESSUSDT",
+      "range_pct_day": 0.1548880613750428,
+      "turnover_usd": 7351838.73069081,
+      "days": 74
+    },
+    {
+      "symbol": "HUSDT",
+      "range_pct_day": 0.13647068060431986,
+      "turnover_usd": 11827603.592471624,
+      "days": 74
+    },
+    {
+      "symbol": "IPUSDT",
+      "range_pct_day": 0.12154403229263583,
+      "turnover_usd": 36131579.78250879,
+      "days": 74
+    },
+    {
+      "symbol": "LITUSDT",
+      "range_pct_day": 0.11927033690950666,
+      "turnover_usd": 24815210.63349689,
+      "days": 74
+    },
+    {
+      "symbol": "FARTCOINUSDT",
+      "range_pct_day": 0.11191302124318935,
+      "turnover_usd": 130158345.81240067,
+      "days": 74
+    },
+    {
+      "symbol": "PUMPFUNUSDT",
+      "range_pct_day": 0.11067203794563674,
+      "turnover_usd": 48069361.51076176,
+      "days": 74
+    },
+    {
+      "symbol": "GRASSUSDT",
+      "range_pct_day": 0.1103875694215714,
+      "turnover_usd": 4709981.423601622,
+      "days": 74
+    },
+    {
+      "symbol": "XPLUSDT",
+      "range_pct_day": 0.10957306052926631,
+      "turnover_usd": 31935483.316506352,
+      "days": 74
+    },
+    {
+      "symbol": "SPXUSDT",
+      "range_pct_day": 0.10603248545260083,
+      "turnover_usd": 8792140.242074324,
+      "days": 74
+    },
+    {
+      "symbol": "ZROUSDT",
+      "range_pct_day": 0.10503707209322007,
+      "turnover_usd": 22565613.870983515,
+      "days": 74
+    },
+    {
+      "symbol": "SAHARAUSDT",
+      "range_pct_day": 0.10164054387439947,
+      "turnover_usd": 15055283.45895738,
+      "days": 74
+    },
+    {
+      "symbol": "ZECUSDT",
+      "range_pct_day": 0.09935272362878554,
+      "turnover_usd": 93739392.61896352,
+      "days": 74
+    },
+    {
+      "symbol": "VIRTUALUSDT",
+      "range_pct_day": 0.09858372833703599,
+      "turnover_usd": 34432294.04124459,
+      "days": 74
+    },
+    {
+      "symbol": "STGUSDT",
+      "range_pct_day": 0.09852293890371702,
+      "turnover_usd": 3259099.9127625003,
+      "days": 74
+    },
+    {
+      "symbol": "RENDERUSDT",
+      "range_pct_day": 0.09811805153116648,
+      "turnover_usd": 17546686.881770674,
+      "days": 74
+    },
+    {
+      "symbol": "JTOUSDT",
+      "range_pct_day": 0.09776164156859858,
+      "turnover_usd": 9581734.844128245,
+      "days": 74
+    },
+    {
+      "symbol": "BIOUSDT",
+      "range_pct_day": 0.09673395737042932,
+      "turnover_usd": 5249113.85411838,
+      "days": 74
+    },
+    {
+      "symbol": "PENGUUSDT",
+      "range_pct_day": 0.09296747810785955,
+      "turnover_usd": 25531310.032090813,
+      "days": 74
+    },
+    {
+      "symbol": "AEROUSDT",
+      "range_pct_day": 0.09131388899351972,
+      "turnover_usd": 6529091.332382431,
+      "days": 74
+    },
+    {
+      "symbol": "WIFUSDT",
+      "range_pct_day": 0.09104988128513451,
+      "turnover_usd": 56218930.62867258,
+      "days": 74
+    },
+    {
+      "symbol": "1000PEPEUSDT",
+      "range_pct_day": 0.08930720031980766,
+      "turnover_usd": 166857505.08848786,
+      "days": 74
+    },
+    {
+      "symbol": "TAOUSDT",
+      "range_pct_day": 0.08824222123767217,
+      "turnover_usd": 43454031.1868273,
+      "days": 74
+    },
+    {
+      "symbol": "EIGENUSDT",
+      "range_pct_day": 0.08595245880049829,
+      "turnover_usd": 7041135.275983378,
+      "days": 74
+    },
+    {
+      "symbol": "1000BONKUSDT",
+      "range_pct_day": 0.08523148278019836,
+      "turnover_usd": 25706947.51170405,
+      "days": 74
+    },
+    {
+      "symbol": "ICPUSDT",
+      "range_pct_day": 0.08494484451431723,
+      "turnover_usd": 25508959.493351355,
+      "days": 74
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "range_pct_day": 0.08471160510564957,
+      "turnover_usd": 224070668.55226985,
+      "days": 74
+    }
+  ]
+}

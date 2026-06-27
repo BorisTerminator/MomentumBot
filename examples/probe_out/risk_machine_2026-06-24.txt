@@ -1,0 +1,4 @@
+DOGE сырой             | maxDD  -70.3% | total    -41.3% | CAGR   -62.0% | Calmar -0.88 | Sharpe -0.67
+DOGE риск-слой         | maxDD  -10.0% | total     -5.0% | CAGR    -9.0% | Calmar -0.90 | Sharpe -0.69
+корзина сырой          | maxDD -100.0% | total   -100.0% | CAGR  -100.0% | Calmar -1.00 | Sharpe -17.88
+корзина риск-слой      | maxDD   -9.9% | total     -9.8% | CAGR   -44.1% | Calmar -4.46 | Sharpe -3.24

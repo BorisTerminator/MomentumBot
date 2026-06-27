@@ -57,6 +57,9 @@ class RewardConfig:
     # --- штраф за возврат нереализованной прибыли от пика (учим фиксировать профит) ---
     giveback_penalty: float = 0.0   # коэф. штрафа за откат прибыли от пика (R-ед., 0 = выкл)
     giveback_deadband: float = 0.0  # не штрафуем мелкие откаты < deadband (в R)
+    # --- ЭКСПЕРИМЕНТ (курсовая): явный линейный бонус за выход в профит ∝ R ---
+    exit_bonus: float = 0.0     # доп. награда на закрытии = exit_bonus * max(0, R_clamped)
+                                # (0 = выкл; гипотеза юзера «учим закрывать прибыль»)
 
 
 class TradingEnv(gym.Env):
@@ -133,10 +136,11 @@ class TradingEnv(gym.Env):
         if not risk or risk <= 0:
             return 0.0, 0.0
         R = net / risk
+        R_clamped = max(self.cfg.r_clamp_lo, min(self.cfg.r_clamp_hi, R))
         shaped = convex_reward(R, self.cfg.lam_gain, self.cfg.lam_loss,
                                self.cfg.r_clamp_lo, self.cfg.r_clamp_hi)
         shaped -= self.cfg.trade_penalty           # «налог на сделку»: мелкие сделки в минус
-        R_clamped = max(self.cfg.r_clamp_lo, min(self.cfg.r_clamp_hi, R))
+        shaped += self.cfg.exit_bonus * max(0.0, R_clamped)   # ЭКСПЕРИМЕНТ: бонус за профитный выход
         return self.cfg.reward_scale * shaped, R_clamped
 
     def _giveback_reward(self, cur_R):

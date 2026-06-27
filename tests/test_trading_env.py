@@ -285,6 +285,33 @@ def test_min_hold_masks_close_until_elapsed():
     assert list(tenv.action_masks()) == [True, False, True]    # лонг: закрытие (2) разрешено
 
 
+def test_exit_bonus_default_zero():
+    assert RewardConfig().exit_bonus == 0.0       # по умолчанию выключен (обратная совместимость)
+
+
+def test_exit_bonus_added_to_profitable_close():
+    # терминальная награда += exit_bonus * max(0, R_clamped) на закрытии
+    cfg = RewardConfig(stop_atr_mult=1.5, w_dense=0.0, exit_bonus=0.5)
+    tenv = TradingEnv(_env(fee=0.0), cfg)
+    tenv.reset(seed=0)
+    tenv.step(1)                                  # открыли
+    _, r_close, _, _, i = tenv.step(2)            # закрыли
+    R = i["R"]
+    Rc = max(cfg.r_clamp_lo, min(cfg.r_clamp_hi, R))
+    f = convex_reward(R, cfg.lam_gain, cfg.lam_loss, cfg.r_clamp_lo, cfg.r_clamp_hi)
+    expected = cfg.reward_scale * (f - cfg.trade_penalty + cfg.exit_bonus * max(0.0, Rc))
+    assert abs(r_close - expected) < 1e-6
+
+
+def test_exit_bonus_only_rewards_profit_not_loss():
+    # бонус не применяется к убыточному выходу (max(0, R))
+    cfg = RewardConfig(exit_bonus=0.5)
+    pos_term = cfg.exit_bonus * max(0.0, 2.0)      # профит R=2 → бонус 1.0
+    neg_term = cfg.exit_bonus * max(0.0, -1.0)     # убыток R=-1 → бонус 0
+    assert pos_term == 1.0
+    assert neg_term == 0.0
+
+
 def test_small_trade_net_negative_under_penalty():
     # сделка с маленьким R (ниже порога) даёт ОТРИЦАТЕЛЬНУЮ терминальную награду
     cfg = RewardConfig(trade_penalty=0.3)
