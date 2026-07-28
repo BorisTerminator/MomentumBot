@@ -7,6 +7,6 @@ data_cache/
 .superpowers/
 runs/
 
-# Регенерируемые кэши и временные файлы
+# Regenerated caches and temporary files
 examples/probe_out/*.npz
 ~$*
